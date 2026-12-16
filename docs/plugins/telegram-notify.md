@@ -1,6 +1,6 @@
 # Telegram Notify
 
-`telegram-notify` is the repository's Telegram notification plugin (`my-herdr-plugins.telegram-notify`, version `0.1.0`). It sends an outbound Telegram `sendMessage` request when an agent reports the `done` status, meaning the agent finished unseen work, and remains `done` with the same `state_change_seq` after a 5-minute delay. It targets Herdr `0.9.5+` on Linux and macOS.
+`telegram-notify` is the repository's Telegram notification plugin (`my-herdr-plugins.telegram-notify`, version `0.2.0`). It sends an outbound Telegram `sendMessage` request when an agent reports the `done` status, meaning the agent finished unseen work, and remains `done` with the same `state_change_seq` after a 5-minute delay. It targets Herdr `0.9.5+` on Linux and macOS.
 
 ## Install in Herdr
 

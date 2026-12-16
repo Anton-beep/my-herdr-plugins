@@ -105,7 +105,7 @@ Manifest path: `plugins/telegram-notify/herdr-plugin.toml`.
 |-------|-------|
 | `id` | `my-herdr-plugins.telegram-notify` |
 | `name` | `Telegram Notify` |
-| `version` | `0.1.0` |
+| `version` | `0.2.0` |
 | `min_herdr_version` | `0.9.5` |
 | `description` | `Notify Telegram when an agent finishes unseen work.` |
 | `platforms` | `["linux", "macos"]` |
