@@ -1,0 +1,43 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"os"
+	"path/filepath"
+
+	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/config"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/notify"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/telegram"
+)
+
+func main() {
+	log.SetFlags(0)
+	log.SetPrefix("telegram-notify: ")
+	if err := run(); err != nil {
+		log.Print(err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	configDir := os.Getenv("HERDR_PLUGIN_CONFIG_DIR")
+	if configDir == "" {
+		return errors.New("HERDR_PLUGIN_CONFIG_DIR is not set")
+	}
+
+	cfg, err := config.Load(filepath.Join(configDir, "config.json"))
+	if err != nil {
+		return err
+	}
+
+	_, err = notify.Handle(
+		context.Background(),
+		cfg,
+		os.Getenv("HERDR_PLUGIN_EVENT_JSON"),
+		os.Getenv("HERDR_PLUGIN_CONTEXT_JSON"),
+		telegram.NewClient(),
+	)
+	return err
+}
