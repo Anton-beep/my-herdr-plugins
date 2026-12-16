@@ -32,6 +32,13 @@ This reference records the coding, packaging, secrets, and documentation convent
 - Plugins are independently installable and do not share a Go module or helper package.
 - Installation, linking, and changes to the user's Herdr configuration are manual steps and happen only when explicitly requested.
 
+## Versioning
+
+- Plugins use Semantic Versioning (SemVer 2.0.0) with the format `MAJOR.MINOR.PATCH` (<https://semver.org/>).
+- The source of truth is the manifest `version` field in `plugins/<name>/herdr-plugin.toml`. Every change to a plugin's code, manifest, or behavior bumps that version.
+- New plugins start at `0.1.0`. While the version is below `1.0.0`, bump `MINOR` for features or behavior changes and `PATCH` for fixes. Reserve `MAJOR` increments for incompatible changes after `1.0.0`, and move to `1.0.0` when the plugin's behavior and config contract are considered stable.
+- Documentation that quotes a plugin's version (for example `docs/plugins/<plugin>.md` and `docs/reference/configuration.md`) is updated in the same change as the manifest version bump.
+
 ## Secrets and Ansible conventions
 
 - Credentials exist only as Ansible Vault-encrypted values in `ansible/group_vars/all/vault.yml`, edited with `ansible-vault edit`.

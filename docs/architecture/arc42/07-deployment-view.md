@@ -54,4 +54,4 @@ graph LR
 - Ansible verification and local development must use temporary config directories and a fake `herdr_bin`.
 
 !!! warning "TODO"
-    Publishing to GitHub, plugin release versioning, CI/CD automation, and rollback procedures are not defined yet. Add them here when a remote and release process exist.
+    Publishing to GitHub, CI/CD automation, and rollback procedures are not defined yet. Add them here when a remote and release process exist.
