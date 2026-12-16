@@ -1,0 +1,213 @@
+package herdr
+
+import "testing"
+
+func TestParseEvent(t *testing.T) {
+	raw := `{
+		"event": "agent_status",
+		"data": {
+			"type": "agent",
+			"pane_id": "pane-1",
+			"workspace_id": "ws-1",
+			"agent_status": "done",
+			"agent": "pi-cli",
+			"display_agent": "Pi",
+			"title": "Fix the build"
+		}
+	}`
+
+	event, err := ParseEvent(raw)
+	if err != nil {
+		t.Fatalf("ParseEvent() error = %v, want nil", err)
+	}
+
+	if event.Event != "agent_status" {
+		t.Errorf("event.Event = %q, want %q", event.Event, "agent_status")
+	}
+	if event.Data.Type != "agent" {
+		t.Errorf("event.Data.Type = %q, want %q", event.Data.Type, "agent")
+	}
+	if event.Data.PaneID != "pane-1" {
+		t.Errorf("event.Data.PaneID = %q, want %q", event.Data.PaneID, "pane-1")
+	}
+	if event.Data.WorkspaceID != "ws-1" {
+		t.Errorf("event.Data.WorkspaceID = %q, want %q", event.Data.WorkspaceID, "ws-1")
+	}
+	if event.Data.AgentStatus != "done" {
+		t.Errorf("event.Data.AgentStatus = %q, want %q", event.Data.AgentStatus, "done")
+	}
+	if event.Data.Agent != "pi-cli" {
+		t.Errorf("event.Data.Agent = %q, want %q", event.Data.Agent, "pi-cli")
+	}
+	if event.Data.DisplayAgent != "Pi" {
+		t.Errorf("event.Data.DisplayAgent = %q, want %q", event.Data.DisplayAgent, "Pi")
+	}
+	if event.Data.Title != "Fix the build" {
+		t.Errorf("event.Data.Title = %q, want %q", event.Data.Title, "Fix the build")
+	}
+}
+
+func TestParseEventErrors(t *testing.T) {
+	for name, raw := range map[string]string{
+		"invalid json":  `{"event": "agent_status",`,
+		"empty":         "",
+		"not an object": `"just a string"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseEvent(raw); err == nil {
+				t.Fatal("ParseEvent() error = nil, want non-nil")
+			}
+		})
+	}
+}
+
+func TestParseContext(t *testing.T) {
+	raw := `{
+		"workspace_label": "project",
+		"tab_label": "agent",
+		"workspace_id": "ws-1",
+		"tab_id": "tab-1",
+		"focused_pane_id": "pane-1",
+		"focused_pane_agent": "pi",
+		"focused_pane_status": "done",
+		"unknown_future_field": "ignored"
+	}`
+
+	ctx, err := ParseContext(raw)
+	if err != nil {
+		t.Fatalf("ParseContext() error = %v, want nil", err)
+	}
+
+	if ctx.WorkspaceLabel != "project" {
+		t.Errorf("ctx.WorkspaceLabel = %q, want %q", ctx.WorkspaceLabel, "project")
+	}
+	if ctx.TabLabel != "agent" {
+		t.Errorf("ctx.TabLabel = %q, want %q", ctx.TabLabel, "agent")
+	}
+	if ctx.WorkspaceID != "ws-1" {
+		t.Errorf("ctx.WorkspaceID = %q, want %q", ctx.WorkspaceID, "ws-1")
+	}
+	if ctx.TabID != "tab-1" {
+		t.Errorf("ctx.TabID = %q, want %q", ctx.TabID, "tab-1")
+	}
+	if ctx.FocusedPaneID != "pane-1" {
+		t.Errorf("ctx.FocusedPaneID = %q, want %q", ctx.FocusedPaneID, "pane-1")
+	}
+	if ctx.FocusedPaneAgent != "pi" {
+		t.Errorf("ctx.FocusedPaneAgent = %q, want %q", ctx.FocusedPaneAgent, "pi")
+	}
+	if ctx.FocusedPaneStatus != "done" {
+		t.Errorf("ctx.FocusedPaneStatus = %q, want %q", ctx.FocusedPaneStatus, "done")
+	}
+}
+
+func TestParseContextErrors(t *testing.T) {
+	for name, raw := range map[string]string{
+		"invalid json": `{"workspace_label":`,
+		"empty":        "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseContext(raw); err == nil {
+				t.Fatal("ParseContext() error = nil, want non-nil")
+			}
+		})
+	}
+}
+
+func TestShouldNotify(t *testing.T) {
+	tests := []struct {
+		status string
+		want   bool
+	}{
+		{status: "done", want: true},
+		{status: " done ", want: true},
+		{status: "DONE", want: true},
+		{status: "", want: false},
+		{status: "   ", want: false},
+		{status: "idle", want: false},
+		{status: "working", want: false},
+		{status: "blocked", want: false},
+		{status: "unknown", want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.status, func(t *testing.T) {
+			event := Event{Data: EventData{AgentStatus: tc.status}}
+			if got := ShouldNotify(event); got != tc.want {
+				t.Errorf("ShouldNotify(%q) = %v, want %v", tc.status, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFormatMessage(t *testing.T) {
+	tests := []struct {
+		name  string
+		event Event
+		ctx   Context
+		want  string
+	}{
+		{
+			name:  "full data",
+			event: Event{Data: EventData{DisplayAgent: "Pi", Agent: "pi-cli"}},
+			ctx:   Context{WorkspaceLabel: "project", TabLabel: "agent"},
+			want:  "✅ Pi finished\nproject · agent",
+		},
+		{
+			name:  "blank display agent uses trimmed data agent",
+			event: Event{Data: EventData{DisplayAgent: "  ", Agent: "  pi-cli  "}},
+			ctx:   Context{WorkspaceLabel: "project", TabLabel: "agent"},
+			want:  "✅ pi-cli finished\nproject · agent",
+		},
+		{
+			name:  "blank data agent uses focused pane agent",
+			event: Event{Data: EventData{DisplayAgent: "", Agent: "   "}},
+			ctx:   Context{FocusedPaneAgent: "  pi-pane  ", WorkspaceLabel: "project", TabLabel: "agent"},
+			want:  "✅ pi-pane finished\nproject · agent",
+		},
+		{
+			name:  "all agent fields blank uses Agent",
+			event: Event{},
+			ctx:   Context{WorkspaceLabel: "project", TabLabel: "agent"},
+			want:  "✅ Agent finished\nproject · agent",
+		},
+		{
+			name:  "blank workspace label uses workspace id",
+			event: Event{Data: EventData{DisplayAgent: "Pi"}},
+			ctx:   Context{WorkspaceLabel: "  ", WorkspaceID: "ws-1", TabLabel: "agent"},
+			want:  "✅ Pi finished\nws-1 · agent",
+		},
+		{
+			name:  "blank tab label uses tab id",
+			event: Event{Data: EventData{DisplayAgent: "Pi"}},
+			ctx:   Context{WorkspaceLabel: "project", TabLabel: "", TabID: "tab-1"},
+			want:  "✅ Pi finished\nproject · tab-1",
+		},
+		{
+			name:  "only workspace present",
+			event: Event{Data: EventData{DisplayAgent: "Pi"}},
+			ctx:   Context{WorkspaceLabel: "project"},
+			want:  "✅ Pi finished\nproject",
+		},
+		{
+			name:  "only tab present",
+			event: Event{Data: EventData{DisplayAgent: "Pi"}},
+			ctx:   Context{TabID: "tab-1"},
+			want:  "✅ Pi finished\ntab-1",
+		},
+		{
+			name:  "no location omits second line",
+			event: Event{Data: EventData{DisplayAgent: "Pi"}},
+			ctx:   Context{},
+			want:  "✅ Pi finished",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := FormatMessage(tc.event, tc.ctx); got != tc.want {
+				t.Errorf("FormatMessage() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
