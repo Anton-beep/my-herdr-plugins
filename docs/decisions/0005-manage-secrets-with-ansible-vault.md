@@ -59,5 +59,5 @@ We choose **Option A** because Ansible Vault keeps credentials encrypted in the 
 - <https://docs.ansible.com/ansible/latest/vault_guide/index.html>
 - `ansible/playbook.yml`
 - `ansible/templates/telegram-notify-config.json.j2`
-- [Configure Telegram Notify Credentials](../how-to/configure-telegram-notify.md)
+- [Telegram Notify](../plugins/telegram-notify.md)
 - [Configuration Reference](../reference/configuration.md)

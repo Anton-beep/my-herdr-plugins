@@ -6,7 +6,7 @@ Setting up this repository does not install, link, or enable any plugin in your 
 
 ## Plugins
 
-- `telegram-notify` — sends a Telegram message when a coding agent finishes unseen work.
+- `telegram-notify` — sends a Telegram message when a coding agent has finished unseen work and remained done for 5 minutes.
 
 After the repository is published, install the plugin with:
 

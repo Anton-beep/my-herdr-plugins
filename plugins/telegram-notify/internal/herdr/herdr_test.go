@@ -140,6 +140,30 @@ func TestShouldNotify(t *testing.T) {
 	}
 }
 
+func TestIsDone(t *testing.T) {
+	tests := []struct {
+		status string
+		want   bool
+	}{
+		{status: "done", want: true},
+		{status: " done ", want: true},
+		{status: "DONE", want: true},
+		{status: "", want: false},
+		{status: "idle", want: false},
+		{status: "working", want: false},
+		{status: "blocked", want: false},
+		{status: "unknown", want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.status, func(t *testing.T) {
+			if got := IsDone(tc.status); got != tc.want {
+				t.Errorf("IsDone(%q) = %v, want %v", tc.status, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestFormatMessage(t *testing.T) {
 	tests := []struct {
 		name  string

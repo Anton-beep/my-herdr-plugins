@@ -12,7 +12,7 @@ The C4 Level 1 context diagram is in [Diagrams](../diagrams/index.md).
 |-----------------|------|---------------------------------|
 | User / repository owner | Person | Runs coding agents in Herdr, receives Telegram notifications, develops the plugins, and maintains the repository. |
 | Maintainer / operator | Person | Edits encrypted vault credentials and runs the Ansible playbook to render plugin configuration. |
-| Herdr runtime | External software system | Emits `pane.agent_status_changed` events, injects plugin environment variables, launches `./bin/telegram-notify`, and answers `herdr plugin config-dir`. |
+| Herdr runtime | External software system | Emits `pane.agent_status_changed` events, injects plugin environment variables, launches `./bin/telegram-notify`, answers `herdr plugin config-dir`, and serves `herdr agent get` state queries. |
 | Herdr plugin config directory | External data store | Receives rendered `config.json` from Ansible and supplies `$HERDR_PLUGIN_CONFIG_DIR/config.json` to the plugin. |
 | Telegram Bot API | External software system | Receives outbound `POST /bot<token>/sendMessage` requests and delivers messages. |
 | Telegram chat | External system | Displays the notification message to the user. |
@@ -26,6 +26,7 @@ The C4 Level 1 context diagram is in [Diagrams](../diagrams/index.md).
 | Plugin config file | Inbound | JSON file `config.json` with string keys `telegram_bot_token` and `telegram_chat_id`. |
 | Telegram sendMessage | Outbound | HTTPS `POST` with JSON body `chat_id`, `text`, and `disable_web_page_preview: true`. |
 | Herdr CLI config-dir query | Build/configuration time | `herdr plugin config-dir my-herdr-plugins.telegram-notify` prints the plugin config directory. |
+| Herdr CLI agent state query | Outbound/read at runtime | `herdr agent get <pane_id>` via `HERDR_BIN_PATH` (or `herdr` on `PATH`) returns JSON with `agent_status` and `state_change_seq` before and after the 5-minute wait. |
 | Ansible Vault and playbook | Configuration time | `ansible-vault edit` and `ansible-playbook playbook.yml` run locally from `ansible/`. |
 
 ## Scope
@@ -33,7 +34,7 @@ The C4 Level 1 context diagram is in [Diagrams](../diagrams/index.md).
 | In scope | Out of scope |
 |----------|--------------|
 | Plugin source, Go module, tests, manifest, and README | Herdr runtime implementation and agent lifecycle |
-| Outbound Telegram `sendMessage` notification on `done` only | Telegram polling, replies, commands, or other Bot API methods |
+| Outbound Telegram `sendMessage` notification on `done` after a 5-minute live-state recheck | Telegram polling, replies, commands, or other Bot API methods |
 | Encrypted credential storage and local config rendering | Managing the user's real Herdr configuration automatically |
 | Per-plugin Ansible tasks and config templates | Shared Go modules across plugins |
 | Docs-as-code site with tutorials, guides, reference, explanation, arc42, ADRs, and runbooks | Publishing the repository, creating remotes, CI pipelines, or installing plugins |

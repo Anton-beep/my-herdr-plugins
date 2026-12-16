@@ -1,10 +1,12 @@
 # Telegram Notify
 
-Herdr plugin (`my-herdr-plugins.telegram-notify`) that sends a Telegram message when a coding agent finishes unseen work.
+Herdr plugin (`my-herdr-plugins.telegram-notify`) that sends a Telegram message when a coding agent finishes unseen work and remains in the `done` state for 5 minutes.
 
 ## When it notifies
 
-The plugin manifest hooks `pane.agent_status_changed` and runs `./bin/telegram-notify`. A message is sent only when `data.agent_status` is `done`, compared case-insensitively after trimming whitespace. All other statuses exit successfully without reading the context or making a network request.
+The plugin manifest hooks `pane.agent_status_changed` and runs `./bin/telegram-notify`. A notification is considered only when `data.agent_status` is `done`, compared case-insensitively after trimming whitespace. All other statuses exit successfully without reading context, querying Herdr, waiting, or making a network request.
+
+For a `done` event, the plugin requires `data.pane_id`, reads the agent's live state with `herdr agent get <pane_id>` through `HERDR_BIN_PATH` (falling back to `herdr` on `PATH`), and records `state_change_seq`. It waits 5 minutes, then reads the agent state again. A Telegram message is sent only when the agent is still `done` with the same `state_change_seq`. If the agent was already seen (`idle`), changed state or completed again during the wait, or no longer exists, the plugin exits successfully without sending.
 
 Messages look like this:
 
@@ -15,7 +17,7 @@ Messages look like this:
 
 The second line is omitted when both workspace and tab details are unavailable. The agent name falls back through `display_agent`, `agent`, `context.focused_pane_agent`, and finally `Agent`.
 
-Missing or malformed config, malformed event JSON, and Telegram API failures are written to stderr as `telegram-notify: <error>` and exit with status 1. The bot token is never included in error output.
+Missing or malformed config, malformed event JSON or context JSON on a `done` event, a missing `pane_id`, a failed Herdr agent state query, and Telegram API failures are written to stderr as `telegram-notify: <error>` and exit with status 1. The bot token is never included in error output.
 
 ## Configuration
 
@@ -44,7 +46,7 @@ go vet ./...
 go build -trimpath -o bin/telegram-notify ./cmd/telegram-notify
 ```
 
-A manual smoke check for a non-`done` event exits 0 without network access:
+A manual smoke check for a non-`done` event exits 0 without Herdr lookup or network access:
 
 ```bash
 tmp="$(mktemp -d)"
@@ -56,4 +58,4 @@ HERDR_PLUGIN_CONTEXT_JSON='not json' \
 rm -rf "$tmp" bin/telegram-notify
 ```
 
-The built `bin/telegram-notify` binary is gitignored and is not committed.
+A successful `done` event keeps the hook process running for 5 minutes before the final state check and Telegram request. The built `bin/telegram-notify` binary is gitignored and is not committed.

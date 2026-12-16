@@ -3,8 +3,6 @@
   hosts: localhost
   connection: local
   gather_facts: false
-  vars:
-    herdr_bin: herdr
   tasks:
     - name: Require Telegram credentials in Ansible Vault
       ansible.builtin.assert:

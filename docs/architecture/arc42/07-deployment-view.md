@@ -27,7 +27,7 @@ graph LR
     subgraph Workstation["Developer workstation"]
         Repo["Git repository checkout"]
         Build["Go build / tests"]
-        Ansible["Ansible playbook + Vault vars"]
+        Ansible["Ansible playbook + vars + Vault vars"]
         Docs["Zensical docs build/serve"]
         Repo --> Build
         Repo --> Ansible
@@ -48,7 +48,7 @@ graph LR
 
 ## Operational notes
 
-- The plugin has no service to start or stop. Herdr launches the binary per matching event, and each run reads `config.json` fresh.
+- The plugin has no service to start or stop. Herdr launches the binary per matching event, and each run reads `config.json` fresh. A `done` event keeps its event-hook process alive for the 5-minute delay before the final state check and notification.
 - Credential rotation consists of editing the vault file and re-running the playbook; no Herdr restart is required.
 - Real plugin installation and any change to the user's Herdr configuration remain manual and explicitly requested actions.
 - Ansible verification and local development must use temporary config directories and a fake `herdr_bin`.

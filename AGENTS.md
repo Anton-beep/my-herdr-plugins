@@ -32,6 +32,7 @@ This repository uses a **docs-as-code** documentation system built with [Zensica
 
 | Path | Purpose |
 |------|---------|
+| `docs/plugins/` | Plugin pages covering installation, Ansible Vault variables, and config rendering |
 | `docs/tutorials/` | Learning-oriented guides (Diátaxis: Tutorial) |
 | `docs/how-to/` | Task-oriented step-by-step guides (Diátaxis: How-to) |
 | `docs/reference/` | Accurate, complete technical reference (Diátaxis: Reference) |

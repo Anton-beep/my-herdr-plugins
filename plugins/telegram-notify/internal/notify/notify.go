@@ -2,20 +2,39 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/config"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/herdr"
 )
+
+// DefaultDelay is how long a completion must remain done and unseen before notifying.
+const DefaultDelay = 5 * time.Minute
 
 // Sender delivers a Telegram message using the configured bot credentials.
 type Sender interface {
 	SendMessage(ctx context.Context, token, chatID, text string) error
 }
 
+// AgentStatusReader reads an agent's current status from Herdr.
+type AgentStatusReader interface {
+	AgentState(ctx context.Context, paneID string) (herdr.AgentState, error)
+}
+
+// Handler delays done notifications and rechecks Herdr before sending.
+type Handler struct {
+	Sender Sender
+	Agents AgentStatusReader
+	Delay  time.Duration
+	Sleep  func(ctx context.Context, delay time.Duration) error
+}
+
 // Handle parses a Herdr event and sends a Telegram notification when the event
-// reports agent completion. Non-done events are ignored without parsing context.
-func Handle(ctx context.Context, cfg config.Config, eventJSON, contextJSON string, sender Sender) (bool, error) {
+// reports agent completion that remains done and unseen after the delay.
+func (h *Handler) Handle(ctx context.Context, cfg config.Config, eventJSON, contextJSON string) (bool, error) {
 	event, err := herdr.ParseEvent(eventJSON)
 	if err != nil {
 		return false, err
@@ -24,15 +43,77 @@ func Handle(ctx context.Context, cfg config.Config, eventJSON, contextJSON strin
 		return false, nil
 	}
 
+	paneID := strings.TrimSpace(event.Data.PaneID)
+	if paneID == "" {
+		return false, errors.New("herdr event: missing pane_id")
+	}
+
 	herdrContext, err := herdr.ParseContext(contextJSON)
 	if err != nil {
 		return false, err
 	}
 
+	initial, err := h.readAgentState(ctx, paneID)
+	if errors.Is(err, herdr.ErrAgentNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !herdr.IsDone(initial.Status) {
+		return false, nil
+	}
+
+	if err := h.wait(ctx, h.Delay); err != nil {
+		return false, fmt.Errorf("wait before notification: %w", err)
+	}
+
+	current, err := h.readAgentState(ctx, paneID)
+	if errors.Is(err, herdr.ErrAgentNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !herdr.IsDone(current.Status) || current.StateChangeSeq != initial.StateChangeSeq {
+		return false, nil
+	}
+
+	if h.Sender == nil {
+		return false, errors.New("telegram sender is not configured")
+	}
 	message := herdr.FormatMessage(event, herdrContext)
-	if err := sender.SendMessage(ctx, cfg.TelegramBotToken, cfg.TelegramChatID, message); err != nil {
+	if err := h.Sender.SendMessage(ctx, cfg.TelegramBotToken, cfg.TelegramChatID, message); err != nil {
 		return false, fmt.Errorf("send telegram message: %w", err)
 	}
 
 	return true, nil
+}
+
+func (h *Handler) readAgentState(ctx context.Context, paneID string) (herdr.AgentState, error) {
+	if h.Agents == nil {
+		return herdr.AgentState{}, errors.New("agent status reader is not configured")
+	}
+	state, err := h.Agents.AgentState(ctx, paneID)
+	if err != nil {
+		if errors.Is(err, herdr.ErrAgentNotFound) {
+			return herdr.AgentState{}, herdr.ErrAgentNotFound
+		}
+		return herdr.AgentState{}, fmt.Errorf("read herdr agent state: %w", err)
+	}
+	return state, nil
+}
+
+func (h *Handler) wait(ctx context.Context, delay time.Duration) error {
+	if h.Sleep != nil {
+		return h.Sleep(ctx, delay)
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }

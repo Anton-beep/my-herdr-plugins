@@ -1,0 +1,3 @@
+---
+# Non-secret Ansible variables shared by all hosts.
+herdr_bin: herdr

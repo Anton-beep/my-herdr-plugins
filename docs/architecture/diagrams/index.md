@@ -15,7 +15,7 @@ graph LR
 
     subgraph Repo["Herdr Plugins repository [Software System]"]
         Plugin["telegram-notify plugin<br/>[Container: Go binary]"]
-        ConfigTool["Ansible playbook + Vault vars<br/>[Container: local configuration]"]
+        ConfigTool["Ansible playbook + vars + Vault vars<br/>[Container: local configuration]"]
         Docs["Documentation site<br/>[Container: Zensical static site]"]
     end
 
@@ -29,8 +29,9 @@ graph LR
     ConfigTool -->|queries config directory path| Herdr
     ConfigTool -->|renders config.json mode 0600| ConfigDir
     Herdr -->|pane.agent_status_changed event + context env vars| Plugin
+    Plugin -->|herdr agent get status + state_change_seq| Herdr
     ConfigDir -->|config.json credentials| Plugin
-    Plugin -->|HTTPS POST sendMessage on done| TelegramAPI
+    Plugin -->|HTTPS POST sendMessage after 5 min if still done| TelegramAPI
     TelegramAPI -->|delivers notification| TelegramChat
     TelegramChat -->|message seen by| User
     Maintainer -->|previews/edits docs| Docs
@@ -51,4 +52,4 @@ graph LR
 
 ## Reading the diagram
 
-The plugin has two independent inputs: Herdr supplies the event and context environment variables, and the rendered `config.json` supplies credentials. Its only outbound interaction is the HTTPS `sendMessage` call to the Telegram Bot API, and it makes that call only when the agent status is `done`. Credential configuration happens locally through Ansible Vault and the Herdr CLI, separately from runtime event handling. See [Runtime View](../arc42/06-runtime-view.md) for the sequence of calls.
+The plugin has two independent inputs: Herdr supplies the event and context environment variables and answers the live `herdr agent get` state checks, while the rendered `config.json` supplies credentials. Its only outbound interaction with the internet is the HTTPS `sendMessage` call to the Telegram Bot API, made only when a `done` completion remains unchanged and unseen after 5 minutes. Credential configuration happens locally through Ansible Vault and the Herdr CLI, separately from runtime event handling. See [Runtime View](../arc42/06-runtime-view.md) for the sequence of calls.

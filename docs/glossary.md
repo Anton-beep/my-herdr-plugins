@@ -21,7 +21,7 @@ This glossary defines the shared ubiquitous language used across the repository'
 :   A documentation taxonomy with four distinct page types: Tutorial, How-to, Reference, and Explanation. Each page in this repository belongs to exactly one type. See [How-to guides](how-to/index.md), [Reference](reference/index.md), and [Explanation](explanation/index.md).
 
 `Done status`
-:   Herdr's `done` agent status, meaning the agent is idle and its completion has not been marked seen. A completion in the actively viewed tab becomes `idle`, so reacting only to `done` avoids notifying while the user is looking at the result. See the [Domain model](explanation/domain-model.md#events-statuses-and-the-meaning-of-done).
+:   Herdr's `done` agent status, meaning the agent is idle and its completion has not been marked seen. A completion in the actively viewed tab becomes `idle`, so reacting only to `done` avoids notifying while the user is looking at the result. `telegram-notify` waits 5 minutes and notifies only if `done` persists with the same `state_change_seq`. See the [Domain model](explanation/domain-model.md#events-statuses-and-the-meaning-of-done).
 
 `Event hook`
 :   A command declared in a plugin manifest and run by Herdr for a specific event. The `telegram-notify` manifest hooks `pane.agent_status_changed` and runs `./bin/telegram-notify`. See [Runtime view](architecture/arc42/06-runtime-view.md).
@@ -34,6 +34,9 @@ This glossary defines the shared ubiquitous language used across the repository'
 
 `Plugin manifest`
 :   The `herdr-plugin.toml` file that declares a plugin's identity, version, minimum Herdr version, supported platforms, build command, and event hooks. See [Configuration reference](reference/configuration.md).
+
+`State change sequence`
+:   Herdr's `state_change_seq` value for an agent pane, which changes when the agent's status changes. `telegram-notify` captures it on the `done` event and compares it after the 5-minute delay so a newer completion does not trigger an early notification. See [Request lifecycle](explanation/request-lifecycle.md).
 
 `Telegram Bot API`
 :   The external HTTPS service used by the plugin's `sendMessage` endpoint to deliver notifications to a Telegram chat. See [Domain model](explanation/domain-model.md).

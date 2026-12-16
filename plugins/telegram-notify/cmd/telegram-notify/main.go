@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/config"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/herdrcli"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/notify"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/telegram"
 )
@@ -32,12 +33,16 @@ func run() error {
 		return err
 	}
 
-	_, err = notify.Handle(
+	handler := &notify.Handler{
+		Sender: telegram.NewClient(),
+		Agents: herdrcli.NewClient(),
+		Delay:  notify.DefaultDelay,
+	}
+	_, err = handler.Handle(
 		context.Background(),
 		cfg,
 		os.Getenv("HERDR_PLUGIN_EVENT_JSON"),
 		os.Getenv("HERDR_PLUGIN_CONTEXT_JSON"),
-		telegram.NewClient(),
 	)
 	return err
 }

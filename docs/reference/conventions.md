@@ -43,7 +43,7 @@ This reference records the coding, packaging, secrets, and documentation convent
 ## Documentation conventions
 
 - Documentation is docs-as-code: Markdown files live in `docs/`, are versioned with the code, and change in the same commit as related code changes.
-- Every page belongs to exactly one Diátaxis type: Tutorial (`docs/tutorials/`), How-to (`docs/how-to/`), Reference (`docs/reference/`), or Explanation (`docs/explanation/`).
+- Every page belongs to exactly one Diátaxis type: Tutorial (`docs/tutorials/`), How-to (`docs/how-to/`), Reference (`docs/reference/`), or Explanation (`docs/explanation/`). Plugin-specific installation and Ansible Vault configuration guides live together under `docs/plugins/`.
 - Architecture documentation follows arc42 with one file per numbered section under `docs/architecture/arc42/`.
 - Architecture decisions follow the MADR template and live under `docs/decisions/` with sequential `XXXX-kebab-case-title.md` filenames. Accepted ADRs are immutable; a superseding decision gets a new ADR and updates the old status.
 - Diagrams are Mermaid fenced blocks inside Markdown; binary diagram images are not committed.
