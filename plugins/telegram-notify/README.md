@@ -1,15 +1,10 @@
 # Telegram Notify
 
-Herdr plugin (`my-herdr-plugins.telegram-notify`) that sends a Telegram message
-when a coding agent finishes unseen work.
+Herdr plugin (`my-herdr-plugins.telegram-notify`) that sends a Telegram message when a coding agent finishes unseen work.
 
 ## When it notifies
 
-The plugin manifest hooks `pane.agent_status_changed` and runs
-`./bin/telegram-notify`. A message is sent only when `data.agent_status` is
-`done`, compared case-insensitively after trimming whitespace. All other
-statuses exit successfully without reading the context or making a network
-request.
+The plugin manifest hooks `pane.agent_status_changed` and runs `./bin/telegram-notify`. A message is sent only when `data.agent_status` is `done`, compared case-insensitively after trimming whitespace. All other statuses exit successfully without reading the context or making a network request.
 
 Messages look like this:
 
@@ -18,19 +13,13 @@ Messages look like this:
 <workspace> · <tab>
 ```
 
-The second line is omitted when both workspace and tab details are unavailable.
-The agent name falls back through `display_agent`, `agent`,
-`context.focused_pane_agent`, and finally `Agent`.
+The second line is omitted when both workspace and tab details are unavailable. The agent name falls back through `display_agent`, `agent`, `context.focused_pane_agent`, and finally `Agent`.
 
-Missing or malformed config, malformed event JSON, and Telegram API failures are
-written to stderr as `telegram-notify: <error>` and exit with status 1. The bot
-token is never included in error output.
+Missing or malformed config, malformed event JSON, and Telegram API failures are written to stderr as `telegram-notify: <error>` and exit with status 1. The bot token is never included in error output.
 
 ## Configuration
 
-The plugin reads `$HERDR_PLUGIN_CONFIG_DIR/config.json` on every invocation, so
-no restart is needed after it changes. The file must contain non-empty
-credentials:
+The plugin reads `$HERDR_PLUGIN_CONFIG_DIR/config.json` on every invocation, so no restart is needed after it changes. The file must contain non-empty credentials:
 
 ```json
 {
@@ -39,9 +28,7 @@ credentials:
 }
 ```
 
-The config is rendered by the repository's Ansible playbook
-(`ansible/playbook.yml`) from Ansible Vault-encrypted credentials. Fill the
-vault values first, then from the repository's `ansible/` directory run:
+The config is rendered by the repository's Ansible playbook (`ansible/playbook.yml`) from Ansible Vault-encrypted credentials. Fill the vault values first, then from the repository's `ansible/` directory run:
 
 ```bash
 ansible-playbook playbook.yml

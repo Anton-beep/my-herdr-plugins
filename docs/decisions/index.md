@@ -1,0 +1,15 @@
+# Decisions
+
+This section contains the Architecture Decision Records (ADRs) for Herdr Plugins. Each ADR is a short, numbered record of one significant decision, following the MADR template. Look here when you need to understand why a technical choice was made or what alternatives were rejected.
+
+ADRs are immutable once accepted. To change a decision, create a new numbered ADR, mark the old one as superseded, and add the new record to the table below. Architectural decisions are also indexed from [09 Architecture Decisions](../architecture/arc42/09-architecture-decisions.md).
+
+## ADR index
+
+| ID | Title | Status | Date |
+|----|-------|--------|------|
+| 0001 | [Use Zensical for documentation](0001-use-zensical-for-documentation.md) | Accepted | 2026-12-16 |
+| 0002 | [Adopt Diátaxis and arc42 structure](0002-adopt-diataxis-and-arc42.md) | Accepted | 2026-12-16 |
+| 0003 | [Use Go standard library and per-plugin modules](0003-use-go-standard-library-and-per-plugin-modules.md) | Accepted | 2026-12-16 |
+| 0004 | [Notify on Herdr done status only](0004-notify-on-herdr-done-status-only.md) | Accepted | 2026-12-16 |
+| 0005 | [Manage secrets with Ansible Vault](0005-manage-secrets-with-ansible-vault.md) | Accepted | 2026-12-16 |

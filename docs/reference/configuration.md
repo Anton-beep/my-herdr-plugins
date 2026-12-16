@@ -1,0 +1,127 @@
+# Configuration
+
+This reference lists the environment variables, config file keys, manifest fields, and Ansible variables used by the repository and its `telegram-notify` plugin.
+
+## Plugin runtime environment
+
+Herdr injects these environment variables into the plugin event-hook command. The plugin reads no command-line flags.
+
+| Variable | Type | Required | Default | Behavior |
+|----------|------|----------|---------|----------|
+| `HERDR_PLUGIN_CONFIG_DIR` | String (filesystem path) | Yes | None | Directory containing `config.json`. An unset or empty value fails before reading any other input. |
+| `HERDR_PLUGIN_EVENT_JSON` | String (JSON object) | Yes | None | Herdr event payload. Missing, empty, or malformed JSON fails with exit status `1`. |
+| `HERDR_PLUGIN_CONTEXT_JSON` | String (JSON object) | Only for `done` events | None | Herdr UI context snapshot. Parsed only after the event status matches `done`; otherwise ignored, including malformed values. Missing or malformed JSON on a `done` event fails with exit status `1`. |
+
+The config file path is `<HERDR_PLUGIN_CONFIG_DIR>/config.json`.
+
+## Config file
+
+The config file is rendered JSON with two string keys. Unknown keys are ignored during decoding.
+
+| Key | Type | Required | Default | Rules |
+|-----|------|----------|---------|-------|
+| `telegram_bot_token` | String | Yes | None | Leading and trailing whitespace is trimmed; the remaining value must be non-empty. Errors never include the value. |
+| `telegram_chat_id` | String | Yes | None | Leading and trailing whitespace is trimmed; the remaining value must be non-empty. Kept as a string so negative group IDs and numeric IDs both work. |
+
+Example shape:
+
+```json
+{
+  "telegram_bot_token": "...",
+  "telegram_chat_id": "..."
+}
+```
+
+The plugin loads this file on every invocation, so changes take effect without restarting Herdr. The file is rendered with mode `0600` inside a directory with mode `0700`.
+
+## Herdr event payload
+
+`HERDR_PLUGIN_EVENT_JSON` decodes into the following fields. Unknown fields are ignored.
+
+| Field | JSON type | Use |
+|-------|-----------|-----|
+| `event` | String | Parsed; not evaluated for notification gating. |
+| `data.type` | String | Parsed; not evaluated for notification gating. |
+| `data.pane_id` | String | Parsed; not used in the message. |
+| `data.workspace_id` | String | Parsed; not used in the message. |
+| `data.agent_status` | String | Compared case-insensitively after trimming whitespace against `done`. Only `done` triggers a notification. |
+| `data.agent` | String | Second fallback for the agent label in the message. |
+| `data.display_agent` | String | First fallback for the agent label in the message. |
+| `data.title` | String | Parsed; not used in the message. |
+
+## Herdr context payload
+
+`HERDR_PLUGIN_CONTEXT_JSON` decodes into the following fields. Unknown fields are ignored.
+
+| Field | JSON type | Use |
+|-------|-----------|-----|
+| `workspace_label` | String | First fallback for the workspace part of the message location line. |
+| `workspace_id` | String | Fallback when `workspace_label` is empty. |
+| `tab_label` | String | First fallback for the tab part of the message location line. |
+| `tab_id` | String | Fallback when `tab_label` is empty. |
+| `focused_pane_agent` | String | Third fallback for the agent label in the message. |
+| `focused_pane_id` | String | Parsed; not used in the message. |
+| `focused_pane_status` | String | Parsed; not used in the message. |
+
+## Message format
+
+- Agent label: first non-empty trimmed value among `data.display_agent`, `data.agent`, `focused_pane_agent`, otherwise `Agent`.
+- Location parts: workspace is the first non-empty trimmed value among `workspace_label` and `workspace_id`; tab is the first non-empty trimmed value among `tab_label` and `tab_id`.
+- Non-empty location parts are joined with ` · `.
+- First line: `✅ <agent> finished`.
+- Second line: the location, omitted entirely when both workspace and tab are absent.
+
+## Telegram Bot API request
+
+| Property | Value | Default |
+|----------|-------|---------|
+| Base URL | Public Bot API endpoint | `https://api.telegram.org` |
+| Method and path | `POST /bot<token>/sendMessage` | None |
+| Request content type | `application/json` | None |
+| Request body fields | `chat_id` (string), `text` (string), `disable_web_page_preview` (`true`) | None |
+| HTTP timeout | Bounded per request | 10 seconds |
+| Retries | None | None |
+| Error body cap | Non-2xx response bodies are read up to 4096 bytes | 4096 bytes |
+
+The client treats non-2xx responses as errors containing the HTTP status and trimmed, capped response body. Transport errors unwrap `*url.Error` so the token-bearing request URL is never included in error output.
+
+## Plugin manifest
+
+Manifest path: `plugins/telegram-notify/herdr-plugin.toml`.
+
+| Field | Value |
+|-------|-------|
+| `id` | `my-herdr-plugins.telegram-notify` |
+| `name` | `Telegram Notify` |
+| `version` | `0.1.0` |
+| `min_herdr_version` | `0.9.5` |
+| `description` | `Notify Telegram when an agent finishes unseen work.` |
+| `platforms` | `["linux", "macos"]` |
+| `[[build]].command` | `["go", "build", "-trimpath", "-o", "bin/telegram-notify", "./cmd/telegram-notify"]` |
+| `[[events]].on` | `pane.agent_status_changed` |
+| `[[events]].command` | `["./bin/telegram-notify"]` |
+
+## Ansible variables and rendered output
+
+The playbook runs from `ansible/` using `ansible/ansible.cfg`, which sets `inventory = inventory.yml` and `vault_password_file = .vault_pass`.
+
+| Variable | Source | Type | Required | Default | Rules |
+|----------|--------|------|----------|---------|-------|
+| `vault_telegram_bot_token` | `ansible/group_vars/all/vault.yml` (encrypted) | String | Yes | None (vault placeholder is empty) | Must be non-empty after trimming before the playbook calls Herdr. |
+| `vault_telegram_chat_id` | `ansible/group_vars/all/vault.yml` (encrypted) | String | Yes | None (vault placeholder is empty) | Must be non-empty after trimming before the playbook calls Herdr. |
+| `herdr_bin` | Playbook var | String (executable path or name) | No | `herdr` | Invoked as `{{ herdr_bin }} plugin config-dir my-herdr-plugins.telegram-notify` to locate the config directory. |
+
+Playbook tasks are tagged `telegram-notify`. Rendered output properties:
+
+| Path | Mode | Content |
+|------|------|---------|
+| Directory reported by `herdr plugin config-dir my-herdr-plugins.telegram-notify` | `0700` | Created if absent. |
+| `<config dir>/config.json` | `0600` | JSON object with exactly the string keys `telegram_bot_token` and `telegram_chat_id`. |
+
+## Exit status and errors
+
+| Condition | Exit status | Output |
+|-----------|-------------|--------|
+| Agent status is not `done` (with valid config and event) | `0` | No output; no context parse and no network request. |
+| Notification sent successfully | `0` | No output. |
+| Missing `HERDR_PLUGIN_CONFIG_DIR`, missing or malformed `config.json`, empty credential, malformed event JSON, malformed context JSON on a `done` event, or Telegram send failure | `1` | Single error line on stderr prefixed `telegram-notify: `. Credential values and token-bearing URLs are excluded. |

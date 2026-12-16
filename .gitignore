@@ -7,3 +7,11 @@ ansible/.vault_pass
 ansible/.vault_pass.txt
 ansible/*.retry
 *.retry
+
+# Docs build output
+site/
+
+# Local agent process artifacts
+.superpowers/
+docs/superpowers/
+

@@ -1,0 +1,10 @@
+nav:
+  - index.md
+  - tutorials
+  - how-to
+  - reference
+  - explanation
+  - architecture
+  - decisions
+  - runbooks
+  - glossary.md
