@@ -1,0 +1,39 @@
+---
+- name: Render Herdr plugin configs on localhost
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    herdr_bin: herdr
+  tasks:
+    - name: Require Telegram credentials in Ansible Vault
+      ansible.builtin.assert:
+        that:
+          - vault_telegram_bot_token | default('') | length > 0
+          - vault_telegram_chat_id | default('') | length > 0
+        fail_msg: >-
+          Set vault_telegram_bot_token and vault_telegram_chat_id in
+          ansible/group_vars/all/vault.yml with:
+          ansible-vault edit group_vars/all/vault.yml
+      tags: [telegram-notify]
+
+    - name: Locate telegram-notify plugin config directory
+      ansible.builtin.command:
+        cmd: "{{ herdr_bin }} plugin config-dir my-herdr-plugins.telegram-notify"
+      register: telegram_notify_config_dir
+      changed_when: false
+      tags: [telegram-notify]
+
+    - name: Ensure telegram-notify config directory exists
+      ansible.builtin.file:
+        path: "{{ telegram_notify_config_dir.stdout | trim }}"
+        state: directory
+        mode: "0700"
+      tags: [telegram-notify]
+
+    - name: Render telegram-notify config
+      ansible.builtin.template:
+        src: telegram-notify-config.json.j2
+        dest: "{{ telegram_notify_config_dir.stdout | trim }}/config.json"
+        mode: "0600"
+      tags: [telegram-notify]
