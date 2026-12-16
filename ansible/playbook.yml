@@ -9,8 +9,8 @@
     - name: Require Telegram credentials in Ansible Vault
       ansible.builtin.assert:
         that:
-          - vault_telegram_bot_token | default('') | length > 0
-          - vault_telegram_chat_id | default('') | length > 0
+          - vault_telegram_bot_token | default('') | string | trim | length > 0
+          - vault_telegram_chat_id | default('') | string | trim | length > 0
         fail_msg: >-
           Set vault_telegram_bot_token and vault_telegram_chat_id in
           ansible/group_vars/all/vault.yml with:

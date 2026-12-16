@@ -1,4 +1,4 @@
 {{ {
-  "telegram_bot_token": vault_telegram_bot_token,
-  "telegram_chat_id": vault_telegram_chat_id
+  "telegram_bot_token": vault_telegram_bot_token | string,
+  "telegram_chat_id": vault_telegram_chat_id | string
 } | to_nice_json }}

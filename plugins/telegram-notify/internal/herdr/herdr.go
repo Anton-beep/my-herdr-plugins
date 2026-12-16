@@ -23,7 +23,7 @@ type EventData struct {
 	Title        string `json:"title"`
 }
 
-// Context is a snapshot of Herdr's current UI state passed via HERDR_CONTEXT.
+// Context is a snapshot of Herdr's current UI state passed via HERDR_PLUGIN_CONTEXT_JSON.
 type Context struct {
 	WorkspaceLabel    string `json:"workspace_label"`
 	TabLabel          string `json:"tab_label"`
