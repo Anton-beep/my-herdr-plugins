@@ -1,0 +1,9 @@
+# Local plugin build outputs
+plugins/*/bin/*
+!plugins/*/bin/.gitkeep
+
+# Local Ansible secrets and retry artifacts
+ansible/.vault_pass
+ansible/.vault_pass.txt
+ansible/*.retry
+*.retry

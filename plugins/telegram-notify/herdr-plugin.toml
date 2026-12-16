@@ -1,0 +1,13 @@
+id = "my-herdr-plugins.telegram-notify"
+name = "Telegram Notify"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+description = "Notify Telegram when an agent finishes unseen work."
+platforms = ["linux", "macos"]
+
+[[build]]
+command = ["go", "build", "-trimpath", "-o", "bin/telegram-notify", "./cmd/telegram-notify"]
+
+[[events]]
+on = "pane.agent_status_changed"
+command = ["./bin/telegram-notify"]
