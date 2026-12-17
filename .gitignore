@@ -5,6 +5,7 @@ plugins/*/bin/*
 # Local Ansible secrets and retry artifacts
 ansible/.vault_pass
 ansible/.vault_pass.txt
+ansible/prompts/
 ansible/*.retry
 *.retry
 

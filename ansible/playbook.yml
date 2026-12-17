@@ -5,6 +5,12 @@
   gather_facts: false
   vars:
     herdr_bin: herdr
+    trigger_action_plugin_id: my-herdr-plugins.trigger-action
+    trigger_action_systemctl_bin: systemctl
+    trigger_action_systemd_user_dir: "{{ (lookup('env', 'XDG_CONFIG_HOME') or (lookup('env', 'HOME') ~ '/.config')) }}/systemd/user"
+    trigger_action_state_root: "{{ lookup('env', 'XDG_STATE_HOME') or (lookup('env', 'HOME') ~ '/.local/state') }}"
+    trigger_action_state_dir: "{{ trigger_action_state_root }}/herdr/plugins/{{ trigger_action_plugin_id }}"
+    trigger_action_launcher_path: "{{ trigger_action_state_dir }}/run-service.sh"
   tasks:
     - name: Require Telegram credentials in Ansible Vault
       ansible.builtin.assert:
@@ -37,3 +43,90 @@
         dest: "{{ telegram_notify_config_dir.stdout | trim }}/config.json"
         mode: "0600"
       tags: [telegram-notify]
+
+    - name: Require trigger-action HMAC secret in Ansible Vault
+      ansible.builtin.assert:
+        that:
+          - vault_grafana_webhook_hmac_secret | default('') | string | trim | length > 0
+          - trigger_action_routes | default([]) | length > 0
+        fail_msg: >-
+          Set vault_grafana_webhook_hmac_secret in
+          ansible/group_vars/all/vault.yml with:
+          ansible-vault edit group_vars/all/vault.yml
+          and define at least one route in ansible/group_vars/all/config.yml
+      tags: [trigger-action]
+
+    - name: Locate trigger-action plugin config directory
+      ansible.builtin.command:
+        cmd: "{{ herdr_bin }} plugin config-dir {{ trigger_action_plugin_id }}"
+      register: trigger_action_config_dir
+      changed_when: false
+      tags: [trigger-action]
+
+    - name: Ensure trigger-action config directory exists
+      ansible.builtin.file:
+        path: "{{ trigger_action_config_dir.stdout | trim }}"
+        state: directory
+        mode: "0700"
+      tags: [trigger-action]
+
+    - name: Render trigger-action config
+      ansible.builtin.template:
+        src: trigger-action-config.json.j2
+        dest: "{{ trigger_action_config_dir.stdout | trim }}/config.json"
+        mode: "0600"
+      tags: [trigger-action]
+
+    - name: Ensure trigger-action runtime prompts directory exists
+      ansible.builtin.file:
+        path: "{{ trigger_action_config_dir.stdout | trim }}/prompts"
+        state: directory
+        mode: "0700"
+      tags: [trigger-action]
+
+    - name: Check for trigger-action prompt source directory
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/prompts"
+      register: trigger_action_prompts_source
+      tags: [trigger-action]
+
+    - name: Find trigger-action prompt source files
+      ansible.builtin.find:
+        paths: "{{ playbook_dir }}/prompts"
+        file_type: file
+      register: trigger_action_prompt_files
+      when: trigger_action_prompts_source.stat.exists
+      tags: [trigger-action]
+
+    - name: Copy trigger-action prompt files into runtime prompts directory
+      ansible.builtin.copy:
+        src: "{{ item.path }}"
+        dest: "{{ trigger_action_config_dir.stdout | trim }}/prompts/{{ item.path | basename }}"
+        mode: "0600"
+      loop: "{{ trigger_action_prompt_files.files | default([]) }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      when: trigger_action_prompts_source.stat.exists
+      tags: [trigger-action]
+
+    - name: Ensure systemd user directory exists
+      ansible.builtin.file:
+        path: "{{ trigger_action_systemd_user_dir }}"
+        state: directory
+        mode: "0700"
+      tags: [trigger-action]
+
+    - name: Render trigger-action systemd user unit
+      ansible.builtin.template:
+        src: herdr-trigger-action-plugin.service.j2
+        dest: "{{ trigger_action_systemd_user_dir }}/herdr-trigger-action-plugin.service"
+        mode: "0644"
+      register: trigger_action_unit
+      tags: [trigger-action]
+
+    - name: Reload systemd user units
+      ansible.builtin.command:
+        cmd: "{{ trigger_action_systemctl_bin }} --user daemon-reload"
+      when: trigger_action_unit.changed
+      changed_when: true
+      tags: [trigger-action]

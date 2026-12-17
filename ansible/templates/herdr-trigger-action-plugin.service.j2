@@ -1,0 +1,8 @@
+[Unit]
+Description=Herdr trigger-action engine
+
+[Service]
+Type=simple
+ExecStart={{ trigger_action_launcher_path }}
+Restart=on-failure
+RestartSec=2

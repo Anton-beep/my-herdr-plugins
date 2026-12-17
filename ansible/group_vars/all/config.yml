@@ -1,0 +1,13 @@
+trigger_action_listen_addr: "127.0.0.1:8787"
+trigger_action_webhook_path: "/webhooks/grafana"
+trigger_action_hmac_signature_header: "X-Grafana-Alerting-Signature"
+trigger_action_hmac_timestamp_header: ""
+trigger_action_hmac_timestamp_max_skew_seconds: 300
+trigger_action_routes:
+  - match: {}
+    action: "spawn_agent"
+    params:
+      workspace: "investigations"
+      cwd: "{{ lookup('env', 'HOME') }}/investigations"
+      agent_kind: "pi"
+      prompt_file: "investigate-generic.md"
