@@ -4,19 +4,14 @@ This runbook covers starting, stopping, resetting, and verifying the local devel
 
 ## Start
 
-1. Run shared module and plugin checks and builds from their directories:
+1. Run Go checks from the repository root and build both plugin binaries from their directories:
 
    ```bash
-   cd shared
    go test ./...
    go vet ./...
-   cd ../plugins/telegram-notify
-   go test ./...
-   go vet ./...
+   cd plugins/telegram-notify
    go build -trimpath -o bin/telegram-notify ./cmd/telegram-notify
    cd ../trigger-action
-   go test ./...
-   go vet ./...
    go build -trimpath -o bin/trigger-action ./cmd/trigger-action
    ```
 
@@ -36,15 +31,9 @@ This runbook covers starting, stopping, resetting, and verifying the local devel
 
    The site is served at <http://localhost:8000>. The server runs in the foreground.
 
-### Shared module changes
+### Shared code changes
 
-After editing code under `shared/`, refresh the committed vendor trees from the repository root:
-
-```bash
-./scripts/vendor-shared.sh
-```
-
-Run the shared and plugin checks again, then commit `shared/` together with the updated `plugins/*/vendor/` trees. Never run `go mod tidy` or `go mod vendor` inside an installed plugin checkout that does not contain the parent repository's `shared/` directory; build, test, and vet use the committed `vendor/` tree without it.
+All plugins and shared helpers live in the single repository-root Go module. Edit packages under `shared/` directly and run `go test ./...` and `go vet ./...` from the repository root or the affected package directories. No vendor refresh or separate module update is needed, and plugin directories must not contain nested `go.mod` files or copied shared source.
 
 ## Stop
 
@@ -72,10 +61,9 @@ Remote temporary config directories used for smoke checks are safe to delete wit
 Run the full local verification set from the repository root:
 
 ```bash
-cd shared
 go test ./...
 go vet ./...
-cd ../plugins/telegram-notify
+cd plugins/telegram-notify
 go test ./...
 go vet ./...
 go build -trimpath -o bin/telegram-notify ./cmd/telegram-notify
@@ -93,9 +81,9 @@ rm -rf site/
 
 Expected results:
 
-- Shared module tests pass and `go vet` prints nothing.
-- Both plugin test suites pass, `go vet` prints nothing, and both binaries build.
-- A plugin directory copied alone without `shared/` still passes `go test ./...`, `go vet ./...`, and its manifest build command using the committed `vendor/` tree.
+- All repository Go tests pass and `go vet` prints nothing.
+- Both plugin test suites pass from their directories, and both binaries build.
+- Plugin verification from `plugins/<name>/` works inside a full repository checkout layout, matching Herdr's managed checkout where the repository root and `shared/` are present.
 - The Ansible syntax check succeeds.
 - The Zensical strict build succeeds; `site/` is created only as local build output and is removed or left uncommitted.
 

@@ -10,15 +10,12 @@ This guide shows you how to add a new self-contained Herdr plugin to the monorep
    plugins/<name>/
      herdr-plugin.toml
      README.md
-     go.mod
-     go.sum
      bin/.gitkeep
      cmd/<name>/main.go
      internal/...
-     vendor/...            # when importing packages from shared/
    ```
 
-   Use a kebab-case directory name and keep every file the plugin builds or runs inside this directory.
+   Use a kebab-case directory name and keep the plugin manifest, commands, packages, tests, and README inside this directory. Do not create a nested `go.mod`, `go.sum`, or `vendor/`; all Go packages belong to the repository-root module.
 
 2. Write `herdr-plugin.toml` with the required manifest fields. Use `my-herdr-plugins.<name>` as the plugin `id`, set a `min_herdr_version`, list the supported platforms, and declare build and event commands using paths relative to the plugin root:
 
@@ -38,24 +35,9 @@ This guide shows you how to add a new self-contained Herdr plugin to the monorep
    command = ["./bin/<name>"]
    ```
 
-3. Initialize a Go module from the plugin directory and use the repository's module path convention:
+3. Add the plugin packages to the single repository-root Go module (`github.com/Anton-beep/my-herdr-plugins`). Do not run `go mod init` inside `plugins/<name>/`. Plugin import paths are `github.com/Anton-beep/my-herdr-plugins/plugins/<name>/...`, and shared packages are imported directly from `github.com/Anton-beep/my-herdr-plugins/shared/...` (`configfile`, `atomicfile`, and `executil`).
 
-   ```bash
-   cd plugins/<name>
-   go mod init github.com/Anton-beep/my-herdr-plugins/plugins/<name>
-   ```
-
-   The repository prefers the Go standard library; add third-party dependencies only when a task explicitly calls for them.
-
-   If the plugin imports packages from the shared module under `shared/`, add the requirement and local replace directive to its `go.mod`:
-
-   ```go
-   require github.com/Anton-beep/my-herdr-plugins/shared v0.0.0
-
-   replace github.com/Anton-beep/my-herdr-plugins/shared => ../../shared
-   ```
-
-   Then run `go mod tidy && go mod vendor` from the plugin directory, or run `./scripts/vendor-shared.sh` from the repository root, and commit `vendor/`. The committed vendor tree lets Herdr build from the plugin subdirectory checkout without the parent repository. Existing shared packages are `configfile`, `atomicfile`, and `executil`; after changing them, rerun the script and commit `shared/` with the updated vendor trees.
+   The repository prefers the Go standard library; add third-party dependencies only when a task explicitly calls for them. Herdr keeps the whole repository checkout in its managed installation, so the build command run from `plugins/<name>/` resolves the root `go.mod` and `shared/` packages without copying them.
 
 4. Write the plugin code with a thin `cmd/<name>/main.go` entrypoint and focused packages under `internal/`. Add colocated `_test.go` files for the behavior you implement.
 

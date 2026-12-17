@@ -36,7 +36,7 @@ This glossary defines the shared ubiquitous language used across the repository'
 :   The terminal/agent runtime that hosts coding agents, loads plugin manifests, injects plugin environment variables, and emits plugin events. See [Context and scope](architecture/arc42/03-context.md).
 
 `Plugin`
-:   A self-contained directory under `plugins/<name>/` that Herdr can install independently from the repository, containing a manifest, build command, runtime command, Go module, tests, README, and any vendored shared packages it imports. See [Add a plugin](how-to/add-a-plugin.md).
+:   A directory under `plugins/<name>/` that Herdr can install independently from the repository, containing a manifest, build command, runtime command, source packages, tests, and README. Plugin packages belong to the repository-root Go module. See [Add a plugin](how-to/add-a-plugin.md).
 
 `Plugin manifest`
 :   The `herdr-plugin.toml` file that declares a plugin's identity, version, minimum Herdr version, supported platforms, build command, event hooks, and startup hooks. See [Configuration reference](reference/configuration.md) and [Trigger Action Reference](reference/trigger-action.md).
@@ -48,7 +48,7 @@ This glossary defines the shared ubiquitous language used across the repository'
 :   An ordered trigger-action rule with `match`, `action`, and `params` that maps an event to one action; routes are evaluated in list order, the first match wins, and an omitted or empty `match` is a catch-all. See [Trigger Action Engine](explanation/trigger-action-engine.md) and [Trigger Action Reference](reference/trigger-action.md).
 
 `Shared module`
-:   The Go module under `shared/` containing helpers reused across plugins: `configfile`, `atomicfile`, and `executil`. Each plugin requires the module and commits the packages it uses under its own `vendor/` directory, so Herdr subdirectory checkouts build without the parent repository. See [ADR-0007](decisions/0007-share-go-code-through-vendored-shared-module.md) and [Conventions](reference/conventions.md).
+:   The shared packages under `shared/` inside the repository's single root Go module `github.com/Anton-beep/my-herdr-plugins`: `configfile`, `atomicfile`, and `executil`. Herdr retains the repository root in its managed plugin checkout, so plugin builds import these packages directly without vendored copies. See [ADR-0008](decisions/0008-use-one-root-go-module.md) and [Conventions](reference/conventions.md).
 
 `Telegram Bot API`
 :   The external HTTPS service used by the plugin's `sendMessage` endpoint to deliver notifications to a Telegram chat. See [Domain model](explanation/domain-model.md).

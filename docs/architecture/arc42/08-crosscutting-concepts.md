@@ -55,11 +55,11 @@
 
 - The `telegram-notify` manifest declares `linux` and `macos`; Windows is not supported in the first manifest. Its own code and `shared/configfile` use standard library packages only (`encoding/json`, `net/http`, `os`, `path/filepath`, `strings`, `time`) with no shell or platform-specific calls.
 - The `trigger-action` manifest declares `linux` only. It depends on `systemd --user`, Unix sockets, and Linux-style desktop session paths, and targets only the default Herdr session; macOS/launchd and Windows are out of scope.
-- Both plugins and the shared module use only the Go standard library; plugins import shared packages through their committed `vendor/` copies. Trigger-action also uses `os/exec` to invoke the Herdr CLI and `systemctl`, `net` Unix sockets for the watchdog, and filesystem permissions (`0700`/`0600`) for config, prompts, launcher, and state.
+- Both plugins and the shared packages use only the Go standard library inside the single repository-root module; plugins import shared packages directly. Trigger-action also uses `os/exec` to invoke the Herdr CLI and `systemctl`, `net` Unix sockets for the watchdog, and filesystem permissions (`0700`/`0600`) for config, prompts, launcher, and state.
 
 ## Documentation and maintainability
 
 - Documentation is docs-as-code, versioned with the code and reviewed with it.
 - Pages follow Diátaxis categories; architecture follows arc42; decisions follow MADR ADRs; diagrams are Mermaid code blocks; navigation comes from `docs/.nav.yml` and `mkdocs.yml` is read by Zensical.
 - Domain terms are defined in [Glossary](../../glossary.md), including trigger, action, route, dedupe, trigger-action engine, and prompt file.
-- Verification relies on colocated Go tests for `shared/` and both plugins, `go vet`, builds from `shared/` and each plugin directory, standalone copied-plugin build checks with committed `vendor/`, Ansible syntax/render checks against temporary directories with fake `herdr` and `systemctl` commands, and a Zensical strict build.
+- Verification relies on colocated Go tests for `shared/` and both plugins, `go vet`, builds from each plugin directory inside a full repository checkout matching Herdr's managed checkout layout, Ansible syntax/render checks against temporary directories with fake `herdr` and `systemctl` commands, and a Zensical strict build.

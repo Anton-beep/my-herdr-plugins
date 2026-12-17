@@ -1,7 +1,7 @@
 # ADR-0007: Share Go helpers through a vendored shared module
 
 - **Date:** 2026-12-17
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0008](0008-use-one-root-go-module.md)
 - **Deciders:** Repository owner
 
 ## Context

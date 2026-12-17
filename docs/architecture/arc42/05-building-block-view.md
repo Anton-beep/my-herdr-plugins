@@ -11,7 +11,7 @@ flowchart TD
     Ansible["ansible/<br/>playbook.yml, templates, Vault vars, prompts"]
     Docs["docs/ + mkdocs.yml<br/>Zensical documentation"]
 
-    subgraph SharedModule["shared/ Go module (vendored into plugins)"]
+    subgraph SharedModule["shared/ packages (root Go module)"]
         SharedConfigfile["configfile<br/>Read, Decode, DecodeStrict"]
         SharedAtomicfile["atomicfile<br/>WriteFile"]
         SharedExecutil["executil<br/>CommandContext, CapOutput"]
@@ -131,9 +131,9 @@ flowchart TD
 - `internal/grafana` depends on `internal/config`, `internal/herdr` for `ErrServerNotRunning`, `internal/trigger`, and `internal/event` through payload parsing; it does not import the engine, router, or actions.
 - `internal/action/spawnagent` depends on `internal/action`, `internal/herdr`, `internal/prompt`, and `internal/render`; `internal/prompt` depends on `internal/render`; the `internal/herdr` client and `internal/render` have no internal dependencies.
 - `internal/dedupe` and `internal/service` are independent of the engine, trigger, and action packages. `cmd/trigger-action` is the composition root that wires concrete implementations.
-- Each plugin remains its own Go module. Cross-plugin helpers live in the `shared/` module and are imported through each plugin's committed `vendor/` copy, so plugin builds do not require files outside `plugins/<name>/` at build time. No file under `plugins/<name>/` imports another plugin, and no plugin uses third-party dependencies.
-- `shared/configfile` is imported by both config loaders; `shared/atomicfile` by trigger-action dedupe and service writes; `shared/executil` by the trigger-action entrypoint and Herdr CLI client.
+- All plugin and shared packages belong to one repository-root Go module (`github.com/Anton-beep/my-herdr-plugins`). No file under `plugins/<name>/` imports another plugin, and no plugin uses third-party dependencies.
+- `shared/configfile` is imported by both config loaders; `shared/atomicfile` by trigger-action dedupe and service writes; `shared/executil` by the trigger-action entrypoint and Herdr CLI client. Shared packages have one copy under `shared/`; Herdr's managed checkout retains the repository root so builds from `plugins/<name>/` resolve the root `go.mod`.
 
 ## Extension points
 
-New plugins follow the same pattern: a manifest at the plugin root, a thin `cmd/<name>/main.go`, focused `internal/` packages with colocated tests, and an independent `go.mod`. Plugins reuse cross-plugin helpers from `shared/` by adding the shared module requirement and local `replace`, running `./scripts/vendor-shared.sh`, and committing `vendor/`. See [Add a New Plugin](../../how-to/add-a-plugin.md). The trigger-action engine exposes package-level extension points for new triggers, routers, and actions as described in the [Trigger Action Engine](../../explanation/trigger-action-engine.md#extension-points-and-current-limits) explanation page and the plugin README.
+New plugins follow the same pattern: a manifest at the plugin root, a thin `cmd/<name>/main.go`, focused `internal/` packages with colocated tests, and packages added to the repository-root Go module. Plugins reuse cross-plugin helpers by importing packages from `shared/` directly; no nested `go.mod` or copied source is added. See [Add a New Plugin](../../how-to/add-a-plugin.md). The trigger-action engine exposes package-level extension points for new triggers, routers, and actions as described in the [Trigger Action Engine](../../explanation/trigger-action-engine.md#extension-points-and-current-limits) explanation page and the plugin README.
