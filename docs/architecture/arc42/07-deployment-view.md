@@ -16,6 +16,7 @@ There are no staging or production servers managed by this repository.
 | Artifact | Produced by | Destination / lifecycle |
 |----------|-------------|-------------------------|
 | Plugin checkout | Herdr installation from `Anton-beep/my-herdr-plugins/plugins/telegram-notify` or `Anton-beep/my-herdr-plugins/plugins/trigger-action` (manual, after publishing) | Herdr-managed plugin directory. Not performed by repository development commands. |
+| Vendored shared packages | `./scripts/vendor-shared.sh` from the repository root runs `go mod vendor` in each plugin | Committed under each plugin's `vendor/` directory; used automatically by plugin `go build`, `go test`, and `go vet` in Herdr subdirectory checkouts without the parent repository. |
 | `bin/telegram-notify` | Herdr build command or local `go build -trimpath -o bin/telegram-notify ./cmd/telegram-notify` | Inside the plugin checkout; gitignored build output. |
 | `bin/trigger-action` | Herdr build command or local `go build -trimpath -o bin/trigger-action ./cmd/trigger-action` | Inside the plugin checkout; gitignored build output. |
 | Telegram `config.json` | `ansible-playbook playbook.yml` from `ansible/` | Directory reported by `herdr plugin config-dir my-herdr-plugins.telegram-notify`, mode `0600`, directory mode `0700`. |
@@ -86,6 +87,7 @@ flowchart LR
 - Inspect service logs with `journalctl --user -u herdr-trigger-action-plugin.service -f`; application logs use stderr with prefix `trigger-action: ` and go to journald.
 - Dedupe state persists across restarts in `$HERDR_PLUGIN_STATE_DIR/grafana_dedupe.json`; a corrupt or unreadable file is a fatal startup error, and removing it clears dedupe history.
 - Real plugin installation, Grafana contact-point changes, and any change to the user's Herdr or systemd configuration remain manual and explicitly requested actions.
+- After editing code under `shared/`, run `./scripts/vendor-shared.sh` from the repository root and commit `shared/` together with the updated `plugins/*/vendor/` trees. Do not run `go mod tidy` or `go mod vendor` inside an installed plugin checkout that lacks the repository's `shared/` directory; build, test, and vet use `vendor/`.
 - Ansible verification and local development must use temporary config/state/home directories, a fake `herdr_bin`, a fake `trigger_action_systemctl_bin`, and a temporary unit destination (`trigger_action_systemd_user_dir`), never the real `herdr` binary, real systemd user state, or the user's real config directory.
 
 !!! warning "TODO"

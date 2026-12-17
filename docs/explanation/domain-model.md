@@ -4,7 +4,7 @@ This page explains the concepts that the repository and its `telegram-notify` pl
 
 ## Plugin as the unit of ownership
 
-The repository is a monorepo, but its unit of ownership is the individual plugin. A plugin is a directory under `plugins/<name>/` that Herdr can install from a GitHub subdirectory as a complete checkout. Because Herdr treats the manifest directory as the plugin root, everything the plugin needs to build and run lives inside that directory: its Go module, its manifest, its tests, and its README. This is why each plugin carries its own `go.mod` instead of sharing a root module. The duplication of module boilerplate is the price paid for independent installation and release.
+The repository is a monorepo, but its unit of ownership is the individual plugin. A plugin is a directory under `plugins/<name>/` that Herdr can install from a GitHub subdirectory as a complete checkout. Because Herdr treats the manifest directory as the plugin root, everything the plugin needs to build and run lives inside that directory: its Go module, its manifest, its tests, its README, and any committed `vendor/` packages. Cross-plugin helpers live in the repository's shared module ([glossary](../glossary.md)) under `shared/` and are copied into each plugin by `go mod vendor`; the committed vendor tree keeps each plugin directory a complete checkout while giving shared helpers one source of truth.
 
 ## Manifest as the contract with Herdr
 

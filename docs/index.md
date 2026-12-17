@@ -1,6 +1,6 @@
 # Herdr Plugins Documentation
 
-Herdr Plugins is a personal monorepo of self-contained Herdr plugins that are installed one at a time. Each plugin lives under `plugins/<name>/` with its own Go module, manifest, build command, tests, and README. The first plugin, `telegram-notify`, sends a Telegram message when a coding agent finishes unseen work. This documentation is for the repository owner and contributors who develop, configure, operate, or extend these plugins.
+Herdr Plugins is a personal monorepo of self-contained Herdr plugins that are installed one at a time. Each plugin lives under `plugins/<name>/` with its own Go module, manifest, build command, tests, README, and committed vendor packages for shared helpers from `shared/`. The first plugin, `telegram-notify`, sends a Telegram message when a coding agent finishes unseen work. This documentation is for the repository owner and contributors who develop, configure, operate, or extend these plugins.
 
 ## Quick navigation
 

@@ -1,7 +1,7 @@
 # ADR-0003: Use Go standard library and per-plugin modules
 
 - **Date:** 2026-12-16
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0007](0007-share-go-code-through-vendored-shared-module.md)
 - **Deciders:** Repository owner
 
 ## Context

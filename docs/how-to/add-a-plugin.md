@@ -15,6 +15,7 @@ This guide shows you how to add a new self-contained Herdr plugin to the monorep
      bin/.gitkeep
      cmd/<name>/main.go
      internal/...
+     vendor/...            # when importing packages from shared/
    ```
 
    Use a kebab-case directory name and keep every file the plugin builds or runs inside this directory.
@@ -45,6 +46,16 @@ This guide shows you how to add a new self-contained Herdr plugin to the monorep
    ```
 
    The repository prefers the Go standard library; add third-party dependencies only when a task explicitly calls for them.
+
+   If the plugin imports packages from the shared module under `shared/`, add the requirement and local replace directive to its `go.mod`:
+
+   ```go
+   require github.com/Anton-beep/my-herdr-plugins/shared v0.0.0
+
+   replace github.com/Anton-beep/my-herdr-plugins/shared => ../../shared
+   ```
+
+   Then run `go mod tidy && go mod vendor` from the plugin directory, or run `./scripts/vendor-shared.sh` from the repository root, and commit `vendor/`. The committed vendor tree lets Herdr build from the plugin subdirectory checkout without the parent repository. Existing shared packages are `configfile`, `atomicfile`, and `executil`; after changing them, rerun the script and commit `shared/` with the updated vendor trees.
 
 4. Write the plugin code with a thin `cmd/<name>/main.go` entrypoint and focused packages under `internal/`. Add colocated `_test.go` files for the behavior you implement.
 

@@ -32,6 +32,7 @@
 
 - `telegram-notify` receives runtime input exclusively through environment variables injected by Herdr: `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_EVENT_JSON`, and `HERDR_PLUGIN_CONTEXT_JSON`. It supports no command-line flags and rereads `config.json` on every event so changes take effect without restarting Herdr.
 - Telegram credential strings are trimmed and required to be non-empty. `telegram_chat_id` remains a string so negative group IDs work.
+- Both config loaders use `shared/configfile`: `telegram-notify` decodes with `Decode`, while `trigger-action` uses `DecodeStrict` to reject unknown fields and trailing JSON; errors name the config path and never echo credential or HMAC secret values.
 - `trigger-action ensure-service` reads `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_STATE_DIR`, `HERDR_PLUGIN_ROOT`, `HERDR_BIN_PATH`, and `HERDR_SOCKET_PATH` from the Herdr startup hook, creates `HERDR_PLUGIN_STATE_DIR` with mode `0700` when missing, and writes the captured variables into the launcher, except `HERDR_PLUGIN_ROOT`, which only locates the binary to exec.
 - `trigger-action serve` reads `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_STATE_DIR`, `HERDR_SOCKET_PATH`, and optional `HERDR_BIN_PATH` (fallback `herdr`) from the launcher environment.
 - Trigger-action `config.json` is loaded once at startup with unknown fields and trailing JSON rejected. Defaults are `webhook_path=/webhooks/grafana`, `signature_header=X-Grafana-Alerting-Signature`, `timestamp_header=""`, and `timestamp_max_skew_seconds=300` (negative values are rejected); `listen_addr`, non-empty `grafana.hmac_secret`, and at least one route are required.
@@ -52,13 +53,13 @@
 
 ## Portability
 
-- The `telegram-notify` manifest declares `linux` and `macos`; Windows is not supported in the first manifest. Its Go implementation uses standard library packages only (`encoding/json`, `net/http`, `os`, `path/filepath`, `strings`, `time`) and no shell or platform-specific calls.
+- The `telegram-notify` manifest declares `linux` and `macos`; Windows is not supported in the first manifest. Its own code and `shared/configfile` use standard library packages only (`encoding/json`, `net/http`, `os`, `path/filepath`, `strings`, `time`) with no shell or platform-specific calls.
 - The `trigger-action` manifest declares `linux` only. It depends on `systemd --user`, Unix sockets, and Linux-style desktop session paths, and targets only the default Herdr session; macOS/launchd and Windows are out of scope.
-- Both plugins use only the Go standard library. Trigger-action also uses `os/exec` to invoke the Herdr CLI and `systemctl`, `net` Unix sockets for the watchdog, and filesystem permissions (`0700`/`0600`) for config, prompts, launcher, and state.
+- Both plugins and the shared module use only the Go standard library; plugins import shared packages through their committed `vendor/` copies. Trigger-action also uses `os/exec` to invoke the Herdr CLI and `systemctl`, `net` Unix sockets for the watchdog, and filesystem permissions (`0700`/`0600`) for config, prompts, launcher, and state.
 
 ## Documentation and maintainability
 
 - Documentation is docs-as-code, versioned with the code and reviewed with it.
 - Pages follow Diátaxis categories; architecture follows arc42; decisions follow MADR ADRs; diagrams are Mermaid code blocks; navigation comes from `docs/.nav.yml` and `mkdocs.yml` is read by Zensical.
 - Domain terms are defined in [Glossary](../../glossary.md), including trigger, action, route, dedupe, trigger-action engine, and prompt file.
-- Verification relies on colocated Go tests, `go vet`, builds from each plugin directory, Ansible syntax/render checks against temporary directories with fake `herdr` and `systemctl` commands, and a Zensical strict build.
+- Verification relies on colocated Go tests for `shared/` and both plugins, `go vet`, builds from `shared/` and each plugin directory, standalone copied-plugin build checks with committed `vendor/`, Ansible syntax/render checks against temporary directories with fake `herdr` and `systemctl` commands, and a Zensical strict build.

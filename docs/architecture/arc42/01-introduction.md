@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Herdr Plugins is a personal monorepo for plugins that extend the Herdr terminal/agent runtime. Each plugin is self-contained under `plugins/<name>/` and can be installed independently by Herdr from a GitHub subdirectory. The repository also owns the Ansible configuration that stores plugin credentials encrypted and renders local plugin config files, prompt files, and a systemd user unit.
+Herdr Plugins is a personal monorepo for plugins that extend the Herdr terminal/agent runtime. Each plugin is self-contained under `plugins/<name>/` and can be installed independently by Herdr from a GitHub subdirectory. Cross-plugin Go helpers live in the root `shared/` Go module and are copied into each plugin's committed `vendor/` directory, keeping plugin subdirectory checkouts complete. The repository also owns the Ansible configuration that stores plugin credentials encrypted and renders local plugin config files, prompt files, and a systemd user unit.
 
 The first plugin, `telegram-notify`, sends a Telegram message when a coding agent finishes unseen work. Herdr reports that condition as the `done` agent status. The plugin is event-driven: Herdr runs a hook on `pane.agent_status_changed`, and the Go binary decides whether to send a notification.
 
@@ -14,7 +14,7 @@ The primary audience is the repository owner, who develops and uses the plugins,
 
 | Priority | Quality goal | Motivation |
 |----------|--------------|------------|
-| 1 | Independent installability | Herdr installs each plugin from its own subdirectory; one plugin's changes must not break another's checkout or build. |
+| 1 | Independent installability | Herdr installs each plugin from its own subdirectory; one plugin's changes must not break another's checkout or build, and shared helpers are vendored into each plugin so its subdirectory remains a complete checkout. |
 | 2 | Credential and webhook security | Telegram credentials and the Grafana HMAC secret must never appear in plaintext in the repository or in error output, and trigger-action must authenticate webhook requests before parsing them. |
 | 3 | Simplicity and minimal dependencies | Both plugins use the Go standard library only; `telegram-notify` stays a stateless event hook, and `trigger-action` keeps its runtime surface minimal with systemd supervision instead of a custom daemon. |
 | 4 | Service lifecycle tied to Herdr | The trigger-action engine runs only while the default Herdr session is running: the startup hook starts or restarts it, and a socket watchdog exits it when Herdr disappears. |

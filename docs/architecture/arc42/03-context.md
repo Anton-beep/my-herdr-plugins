@@ -62,12 +62,12 @@ A C4 Level 1 context diagram for `telegram-notify` is in [Diagrams](../diagrams/
 
 | In scope | Out of scope |
 |----------|--------------|
-| Plugin source, Go modules, tests, manifests, READMEs, and systemd unit templates | Herdr runtime implementation and agent lifecycle |
+| Plugin source, Go modules, tests, manifests, READMEs, committed plugin `vendor/` trees, shared helpers under `shared/`, and systemd unit templates | Herdr runtime implementation and agent lifecycle |
 | Outbound Telegram `sendMessage` notification on `done` only | Telegram polling, replies, commands, or other Bot API methods |
 | Grafana webhook verification, firing-alert parsing, ordered routing, persistent dedupe, and `spawn_agent` execution | Grafana polling, Grafana Live/socket integration, resolved-alert handling, or triggers other than Grafana |
 | Trigger-action service lifecycle through the Herdr startup hook, launcher, systemd user service, and socket watchdog | Named Herdr sessions, multiple Herdr servers, macOS/launchd, or Windows support |
 | Encrypted credential storage and local config, prompt, and unit rendering | Installing, linking, enabling, or starting plugins or modifying the user's real Herdr or systemd configuration automatically |
-| Per-plugin Ansible tasks and templates | Shared Go modules across plugins or runtime-loaded plugin extensions |
+| Per-plugin Ansible tasks and templates | Third-party Go modules, remote shared modules, or runtime-loaded plugin extensions |
 | Docs-as-code site with tutorials, guides, reference, explanation, arc42, ADRs, and runbooks | Publishing the repository, creating remotes, CI pipelines, or installing plugins |
 
 !!! warning "TODO"

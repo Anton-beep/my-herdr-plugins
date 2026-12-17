@@ -21,8 +21,8 @@
 
 | Item | Description | Rationale / plan |
 |------|-------------|------------------|
-| Duplicate module boilerplate per plugin | Every plugin repeats `go.mod`, build setup, and test conventions. | Intentional trade-off for independent installability; revisit only if plugin count grows and Herdr's install model permits sharing. |
-| No shared Go helper module | Common config, rendering, or Herdr helpers cannot be shared across plugins yet. | Matches current plugin scope; extract only with an ADR if multiple plugins need the same helpers and packaging still works. |
+| Duplicate module boilerplate per plugin | Every plugin repeats `go.mod`, build setup, test conventions, and a `require`/`replace` pair for the shared module. | Intentional trade-off for independent installability; shared helpers and committed vendor copies follow ADR-0007. |
+| Vendored shared module drift | `plugins/<name>/vendor/` contains generated copies of imported `shared/` packages; edits to `shared/` require rerunning `scripts/vendor-shared.sh` and committing vendor updates. | Mitigate with the script, review shared and vendor changes together, and verify copied plugin directories build standalone; `go mod tidy` and `go mod vendor` require the repository checkout. |
 | No CI pipeline | Tests and builds run locally only. | Out of initial scope because no remote exists; add when publishing. |
 | No automated live Herdr/systemd integration test | Real event-hook invocation and trigger-action startup-hook/systemd lifecycle are not automated. | Installation, linking, and enabling are manual by policy; unit, entrypoint, and coordination tests cover internals with fakes. |
 | Best-effort delivery | `telegram-notify` has no retries, message queue, or durable state; `trigger-action` has persistent dedupe state but no durable replay queue for missed or failed alerts. | Explicit non-goal to avoid delayed/duplicate notifications and replay complexity; document residual risks R-2 and R-9. |

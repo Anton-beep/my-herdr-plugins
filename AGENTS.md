@@ -4,21 +4,24 @@ This repository holds personal Herdr plugins. Each plugin is self-contained unde
 
 ## Layout
 
-- `plugins/<name>/` — one plugin: `go.mod`, `cmd/`, `internal/`, tests, `herdr-plugin.toml`, and `README.md`.
+- `plugins/<name>/` — one plugin: `go.mod`, `cmd/`, `internal/`, tests, `herdr-plugin.toml`, `README.md`, and committed `vendor/` packages for shared helpers.
+- `shared/` — root Go module (`github.com/Anton-beep/my-herdr-plugins/shared`) of helpers reused by plugins.
+- `scripts/vendor-shared.sh` — refreshes every plugin's `vendor/` tree from `shared/`.
 - `ansible/` — Ansible Vault-encrypted credentials and the playbook that renders plugin configs into Herdr's plugin config directory.
 - Root `README.md` and `AGENTS.md` — shared documentation only.
 
 ## Development
 
 - Prefer the Go standard library; avoid third-party dependencies unless asked.
-- Keep tests colocated with the code they cover, and run `go test ./...` and `go vet ./...` from the plugin directory. Verify a build with `go build -trimpath -o bin/telegram-notify ./cmd/telegram-notify`.
+- Keep tests colocated with the code they cover, and run `go test ./...` and `go vet ./...` from the plugin directory and from `shared/`. Verify a build with `go build -trimpath -o bin/<name> ./cmd/<name>`.
+- After changing `shared/`, run `./scripts/vendor-shared.sh` from the repository root and commit the updated `plugins/*/vendor/` trees with the shared change.
 - Store secrets only in Ansible Vault (`ansible/group_vars/all/vault.yml`, edited with `ansible-vault edit`). Never commit `ansible/.vault_pass`, plaintext tokens, decrypted vault content, or rendered `config.json` files.
 - Run Ansible commands from `ansible/`. Ansible tests and verification must use temporary config directories and a fake `herdr_bin`, never the real `herdr` binary or the user's real config directory.
 - Do not create a remote, push, install or link plugins, or modify the user's Herdr configuration unless explicitly asked.
 
 ## Adding a plugin
 
-A new plugin needs a `herdr-plugin.toml` manifest with a build command, a `README.md`, and tests for its behavior. Keep it independently installable from its own `plugins/<name>/` directory.
+A new plugin needs a `herdr-plugin.toml` manifest with a build command, a `README.md`, and tests for its behavior. Keep it independently installable from its own `plugins/<name>/` directory; plugins importing `shared/` must commit their `vendor/` tree.
 
 ## Writing
 
