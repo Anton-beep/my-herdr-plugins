@@ -10,7 +10,7 @@ The webhook engine runs in a systemd user service. Herdr's plugin startup hook w
 - Grafana sends `POST` requests to `http://<listen_addr><webhook_path>` with an HMAC-SHA256 signature over the raw request body.
 - The service verifies the signature, parses firing alerts, ignores resolved alerts, deduplicates episodes in a persistent state file, and evaluates routes in order.
 - The first matching route runs `spawn_agent`, which finds or creates a Herdr workspace by label, opens a tab at the configured `cwd`, starts an agent, and submits the rendered prompt file.
-- Prompt templates and non-secret route settings are rendered by Ansible; the HMAC secret is stored only in Ansible Vault.
+- Prompt files and non-secret route settings are deployed by Ansible; the prompt files remain Go templates rendered by the service at request time. The HMAC secret is stored only in Ansible Vault.
 
 See [Configure Trigger Action](../../docs/how-to/configure-trigger-action.md) for step-by-step setup and [Trigger Action Reference](../../docs/reference/trigger-action.md) for the complete technical reference.
 
@@ -58,7 +58,7 @@ Run Ansible commands from the repository's `ansible/` directory. The playbook re
 
    Put specific label-matching routes before a catch-all route (`match: {}` or an omitted `match`). Routes are checked in order and the first match wins; the catch-all catches every remaining firing alert.
 
-4. Render configuration, prompts, and the systemd unit by running the playbook from `ansible/`:
+4. Copy prompt files and render the configuration and systemd unit by running the playbook from `ansible/`:
 
    ```bash
    ansible-playbook playbook.yml
