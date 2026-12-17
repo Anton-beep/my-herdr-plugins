@@ -1,6 +1,6 @@
 # Configuration
 
-This reference lists the environment variables, config file keys, manifest fields, and Ansible variables used by the repository and its `telegram-notify` plugin.
+This reference lists the environment variables, config file keys, manifest fields, and Ansible variables used by the repository and its `telegram-notify` plugin. For the `trigger-action` plugin, see [Trigger Action Reference](trigger-action.md).
 
 ## Plugin runtime environment
 

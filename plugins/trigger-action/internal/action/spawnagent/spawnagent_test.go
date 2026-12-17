@@ -305,6 +305,9 @@ func TestPrepareRendersTemplatesAndDefaultAgentName(t *testing.T) {
 	if wantName := expectedDefaultAgentName("c6eadffa33fcdf37", "2026-01-02T03:04:05Z"); p.agentName != wantName {
 		t.Errorf("prepared.agentName = %q, want %q", p.agentName, wantName)
 	}
+	if p.agentName != "alert-c6eadffa-f5edb4" {
+		t.Errorf("prepared.agentName = %q, want documented example %q", p.agentName, "alert-c6eadffa-f5edb4")
+	}
 
 	t.Run("renders explicit agent_name template", func(t *testing.T) {
 		params := baseParams(cwd)

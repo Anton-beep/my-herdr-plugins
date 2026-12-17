@@ -99,6 +99,46 @@ func TestEnsureWritesLauncherAndRestartsUnit(t *testing.T) {
 	}
 }
 
+func TestEnsureCreatesMissingStateDirectory(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), "config")
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		t.Fatalf("create config dir: %v", err)
+	}
+	stateDir := filepath.Join(t.TempDir(), "missing", "state")
+
+	cfg := EnsureConfig{
+		PluginConfigDir: configDir,
+		PluginStateDir:  stateDir,
+		PluginRoot:      t.TempDir(),
+		HerdrBinPath:    filepath.Join(t.TempDir(), "herdr"),
+		HerdrSocketPath: filepath.Join(t.TempDir(), "herdr.sock"),
+	}
+
+	run := func(ctx context.Context, name string, args ...string) error { return nil }
+	if err := Ensure(context.Background(), cfg, run); err != nil {
+		t.Fatalf("Ensure() error = %v", err)
+	}
+
+	info, err := os.Stat(stateDir)
+	if err != nil {
+		t.Fatalf("stat state dir: %v", err)
+	}
+	if !info.IsDir() {
+		t.Fatalf("state dir is not a directory")
+	}
+	if info.Mode().Perm() != 0o700 {
+		t.Errorf("state dir mode = %o, want 0700", info.Mode().Perm())
+	}
+
+	launcherInfo, err := os.Stat(filepath.Join(stateDir, LauncherName))
+	if err != nil {
+		t.Fatalf("stat launcher: %v", err)
+	}
+	if launcherInfo.Mode().Perm() != 0o700 {
+		t.Errorf("launcher mode = %o, want 0700", launcherInfo.Mode().Perm())
+	}
+}
+
 func TestEnsureQuotesPathsWithSingleQuotes(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), "it's config")
 	stateDir := filepath.Join(t.TempDir(), "state's dir")

@@ -232,6 +232,32 @@ func TestHandleEventsExecutesSequentiallyAndRecordsDedupe(t *testing.T) {
 	}
 }
 
+func TestHandleEventsSkipsInBatchDuplicateKeys(t *testing.T) {
+	path, store := newDedupeStore(t)
+	eventsLog := &eventLog{}
+	actionStub := &stubAction{name: "spawn_agent", log: eventsLog}
+	registry := action.NewRegistry(actionStub)
+	r := newTestRouter(t, []config.Route{
+		{Match: map[string]string{"labels.alertname": "first"}, Action: "spawn_agent"},
+	}, registry)
+	e := New(r, registry, store, context.Background(), discardLogger())
+
+	ev := newEvent("fp:same:starts", "first")
+	if err := e.HandleEvents(context.Background(), []event.Event{ev, ev}); err != nil {
+		t.Fatalf("HandleEvents() error = %v, want nil", err)
+	}
+
+	got := eventsLog.snapshot()
+	want := []string{"prepare:spawn_agent", "execute:spawn_agent"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("action log = %v, want %v", got, want)
+	}
+	state := readDedupeState(t, path)
+	if _, ok := state[dedupeKey(ev)]; !ok {
+		t.Errorf("dedupe state missing key %q: %v", dedupeKey(ev), state)
+	}
+}
+
 func TestHandleEventsDuplicateRefreshesTimestamp(t *testing.T) {
 	ev := newEvent("fp:dup:starts", "first")
 	key := dedupeKey(ev)

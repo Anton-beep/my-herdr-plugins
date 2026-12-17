@@ -46,7 +46,7 @@ Startup hook subcommand. Validates the plugin environment, atomically writes the
 | `HERDR_BIN_PATH` | Yes | Captured in the launcher as `HERDR_BIN_PATH`. |
 | `HERDR_SOCKET_PATH` | Yes | Captured in the launcher as `HERDR_SOCKET_PATH`. |
 
-The launcher is mode `0700`, shell-quotes each captured value, and contains exports for `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_STATE_DIR`, `HERDR_BIN_PATH`, and `HERDR_SOCKET_PATH`, followed by `exec <plugin root>/bin/trigger-action serve`. It deliberately does not export `HERDR_ENV`. `ensure-service` does not create the state directory; Herdr must create `HERDR_PLUGIN_STATE_DIR` before writing the launcher. The `systemctl` restart command has a 15-second timeout, and failure output is included in the error capped at 4096 bytes.
+The launcher is mode `0700`, shell-quotes each captured value, and contains exports for `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_STATE_DIR`, `HERDR_BIN_PATH`, and `HERDR_SOCKET_PATH`, followed by `exec <plugin root>/bin/trigger-action serve`. It deliberately does not export `HERDR_ENV`. `ensure-service` creates `HERDR_PLUGIN_STATE_DIR` with mode `0700` when it is missing before writing the launcher, and a directory creation failure is returned as an error. The `systemctl` restart command has a 15-second timeout, and failure output is included in the error capped at 4096 bytes.
 
 ## Configuration file
 
@@ -60,7 +60,7 @@ Path: `$HERDR_PLUGIN_CONFIG_DIR/config.json`. The service reads it once at start
 | `grafana.hmac_secret` | String | Yes | None | Must be non-empty after trimming. Errors name the config path and field but never include the value. |
 | `grafana.signature_header` | String | No | `X-Grafana-Alerting-Signature` | Header name carrying the hex HMAC-SHA256 signature. Empty uses the default. |
 | `grafana.timestamp_header` | String | No | Empty | Empty disables timestamp verification. Non-empty requires the timestamp header and changes the signed message as described below. |
-| `grafana.timestamp_max_skew_seconds` | Integer | No | `300` | Used as seconds of allowed absolute clock skew when `timestamp_header` is set. The value `0` is replaced by `300`; the loader does not reject negative values, so configure a positive value. |
+| `grafana.timestamp_max_skew_seconds` | Integer | No | `300` | Used as seconds of allowed absolute clock skew when `timestamp_header` is set. The value `0` is replaced by `300`; negative values are rejected at config load. |
 | `routes` | Array | Yes | None | Must contain at least one route. |
 | `routes[i].match` | Object of string to string | No | Empty | Dotted field paths to exact string values. Empty keys are rejected. Omitted or `{}` is a catch-all. |
 | `routes[i].action` | String | Yes | None | Must be non-empty and registered; currently only `spawn_agent`. |
@@ -135,7 +135,7 @@ Server timeouts are 5 seconds for reading request headers and 2 minutes for writ
 
 Dedupe state is a JSON object at `$HERDR_PLUGIN_STATE_DIR/grafana_dedupe.json` mapping keys to last-seen UTC RFC3339 timestamps. The file is written with mode `0600` through a temporary file in the state directory followed by rename. A missing file starts an empty store; a corrupt or unreadable file is a fatal startup error naming the state path.
 
-Keys are `<source>:<event id>`. Grafana keys are `grafana:<fingerprint>:<startsAt normalized to UTC RFC3339Nano>`. Route selection is not part of the key. Entries older than 7 days since their last occurrence are pruned when the state file is loaded. Successful action execution records the key. A duplicate key is skipped, accepted with HTTP 200, and refreshes the entry timestamp and persists the state. Failed actions, unmatched alerts, and resolved alerts do not record or refresh entries. Persistence errors from dedupe checks or records return an error to the engine, which produces HTTP 500.
+Keys are `<source>:<event id>`. Grafana keys are `grafana:<fingerprint>:<startsAt normalized to UTC RFC3339Nano>`. Route selection is not part of the key. Entries older than 7 days since their last occurrence are pruned when the state file is loaded and saved, and an expired entry encountered during a duplicate check is treated as absent and removed. Successful action execution records the key. A duplicate key is skipped, accepted with HTTP 200, and refreshes the entry timestamp and persists the state. Failed actions, unmatched alerts, and resolved alerts do not record or refresh entries. Persistence errors from dedupe checks or records return an error to the engine, which produces HTTP 500.
 
 ## `spawn_agent` action
 
@@ -165,7 +165,7 @@ The client decodes each Herdr CLI success envelope `{ "id": ..., "result": ... }
 
 ## Engine and service lifecycle
 
-The engine serializes event handling with a single mutex, so dedupe checks and Herdr mutations cannot race. For each HTTP batch it parses all firing alerts first, then in the preparation phase checks each key in the dedupe store, routes each event, and calls `Prepare` for every selected action without executing any action. Preparation errors abort the batch before any action runs. Execution then proceeds in alert order and stops at the first error. Successful earlier alerts remain recorded in dedupe; the failed alert and later alerts are not recorded, so Grafana retries can process them. A failed action maps to HTTP 503 when the error wraps `herdr.ErrServerNotRunning`, otherwise HTTP 500.
+The engine serializes event handling with a single mutex, so dedupe checks and Herdr mutations cannot race. For each HTTP batch it parses all firing alerts first, then in the preparation phase checks each key in the dedupe store, routes each event, and calls `Prepare` for every selected action without executing any action. A key repeated within one batch is checked only once, so duplicate `fingerprint` and `startsAt` alerts in one webhook execute at most once. Preparation errors abort the batch before any action runs. Execution then proceeds in alert order and stops at the first error. Successful earlier alerts remain recorded in dedupe; the failed alert and later alerts are not recorded, so Grafana retries can process them. A failed action maps to HTTP 503 when the error wraps `herdr.ErrServerNotRunning`, otherwise HTTP 500.
 
 While running, the watchdog sends a raw `{"id":"watchdog","method":"ping","params":{}}` request over the Unix socket at `HERDR_SOCKET_PATH` immediately and then every 5 seconds, with a 2-second timeout per attempt. A `pong` result resets the failure count. After 4 consecutive failures (about 20 seconds), the watchdog returns `herdr server unavailable`; the HTTP server shuts down gracefully and `serve` exits with status 0. `SIGTERM` and `SIGINT` also shut down gracefully and exit 0 after waiting up to 15 seconds for in-flight handlers and canceling remaining action contexts. A trigger listen error or unexpected watchdog error exits with status 1. Logs use stderr with `log.SetFlags(0)` and prefix `trigger-action: `; under systemd they go to journald.
 
@@ -218,7 +218,7 @@ Ansible files:
 | `ansible/templates/trigger-action-config.json.j2` | Renders `config.json` with the vault secret and non-secret settings. |
 | `ansible/templates/herdr-trigger-action-plugin.service.j2` | Renders the systemd user unit. |
 | `ansible/prompts/` | Gitignored operator prompt source files; copied to `$HERDR_PLUGIN_CONFIG_DIR/prompts/`. |
-| `ansible/playbook.yml` | Tagged `trigger-action` tasks for assertions, config directory discovery, config/prompt/unit rendering, and conditional daemon reload. |
+| `ansible/playbook.yml` | Tagged `trigger-action` tasks for assertions, config directory discovery, config and unit rendering, prompt copying, and conditional daemon reload. |
 
 Playbook tasks tagged `trigger-action` perform these actions in order: assert the vault secret and routes are present; locate the config directory with `{{ herdr_bin }} plugin config-dir {{ trigger_action_plugin_id }}`; ensure the config directory mode `0700`; render `config.json` mode `0600`; ensure `$HERDR_PLUGIN_CONFIG_DIR/prompts` mode `0700`; stat `{{ playbook_dir }}/prompts`; find files there when present; copy each basename into the runtime prompts directory mode `0600`; ensure the systemd user directory mode `0700`; render the unit mode `0644`; and run `{{ trigger_action_systemctl_bin }} --user daemon-reload` when the unit changed. No task enables, starts, or restarts the service.
 

@@ -78,6 +78,10 @@ func shellQuote(value string) string {
 }
 
 func writeLauncher(stateDir, content string) error {
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return fmt.Errorf("ensure service: create state directory %s: %w", stateDir, err)
+	}
+
 	target := filepath.Join(stateDir, LauncherName)
 
 	tmp, err := os.CreateTemp(stateDir, LauncherName+".tmp-*")

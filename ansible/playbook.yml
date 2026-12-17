@@ -42,6 +42,7 @@
         src: telegram-notify-config.json.j2
         dest: "{{ telegram_notify_config_dir.stdout | trim }}/config.json"
         mode: "0600"
+      no_log: true
       tags: [telegram-notify]
 
     - name: Require trigger-action HMAC secret in Ansible Vault
@@ -75,6 +76,7 @@
         src: trigger-action-config.json.j2
         dest: "{{ trigger_action_config_dir.stdout | trim }}/config.json"
         mode: "0600"
+      no_log: true
       tags: [trigger-action]
 
     - name: Ensure trigger-action runtime prompts directory exists

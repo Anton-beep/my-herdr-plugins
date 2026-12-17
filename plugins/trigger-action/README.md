@@ -86,7 +86,7 @@ Only `POST` requests are accepted. Resolved alerts are ignored; Grafana retries 
 ## Service lifecycle
 
 - On Herdr startup after session restore and again after live handoff, Herdr runs the manifest startup hook `./bin/trigger-action ensure-service`.
-- `ensure-service` validates `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_STATE_DIR`, `HERDR_PLUGIN_ROOT`, `HERDR_BIN_PATH`, and `HERDR_SOCKET_PATH`. It writes the launcher `$HERDR_PLUGIN_STATE_DIR/run-service.sh` atomically with mode `0700`, then runs `systemctl --user restart herdr-trigger-action-plugin.service` with a 15-second timeout and no existence checks.
+- `ensure-service` validates `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_STATE_DIR`, `HERDR_PLUGIN_ROOT`, `HERDR_BIN_PATH`, and `HERDR_SOCKET_PATH`. It creates `HERDR_PLUGIN_STATE_DIR` with mode `0700` when missing, writes the launcher `$HERDR_PLUGIN_STATE_DIR/run-service.sh` atomically with mode `0700`, then runs `systemctl --user restart herdr-trigger-action-plugin.service` with a 15-second timeout and no existence checks.
 - The launcher exports the captured config directory, state directory, Herdr binary path, and default-session socket path; it deliberately does not export `HERDR_ENV`. It execs `<plugin root>/bin/trigger-action serve`, so updating the plugin and restarting Herdr runs the new binary from the new versioned checkout path.
 - The unit template `ansible/templates/herdr-trigger-action-plugin.service.j2` renders `Type=simple`, `ExecStart=<launcher path>`, `Restart=on-failure`, `RestartSec=2`, and no `[Install]` section. Ansible installs it but never enables or starts it.
 - `serve` pings the Herdr Unix socket every 5 seconds with a 2-second timeout. After 4 consecutive ping failures (about 20 seconds), it shuts down the HTTP server gracefully and exits with status 0. A successful ping resets the failure count, so short restarts and handoffs are tolerated.
@@ -110,7 +110,7 @@ The service reads `$HERDR_PLUGIN_CONFIG_DIR/config.json` once at startup. Unknow
 | `grafana.hmac_secret` | String | Yes | None | Non-empty after trimming; errors never include the value. |
 | `grafana.signature_header` | String | No | `X-Grafana-Alerting-Signature` | HTTP header carrying the hex HMAC-SHA256 signature. |
 | `grafana.timestamp_header` | String | No | Empty | When set, requests must include this Unix-seconds header and the signature covers `timestamp + ":" + body`. |
-| `grafana.timestamp_max_skew_seconds` | Integer | No | `300` | Allowed absolute difference from the current time in seconds when `timestamp_header` is set. `0` is replaced by the default `300`; use a positive value. |
+| `grafana.timestamp_max_skew_seconds` | Integer | No | `300` | Allowed absolute difference from the current time in seconds when `timestamp_header` is set. `0` is replaced by the default `300`; negative values are rejected at config load. |
 | `routes` | Array | Yes | None | At least one route. Each route requires a registered `action`; empty `match` keys are rejected. |
 
 Route objects contain:
@@ -221,7 +221,7 @@ If a live agent already uses the selected name, the action picks the first free 
 | 500 | Action, engine, or dedupe persistence failure other than Herdr being unavailable. |
 | 503 | Herdr is unavailable (`server_not_running`); no dedupe entry is recorded, so retry can succeed. |
 
-Deduplication state lives in `$HERDR_PLUGIN_STATE_DIR/grafana_dedupe.json` with mode `0600` and atomic temp-file-plus-rename writes. Keys are `<source>:<event id>`; Grafana events use `grafana:<fingerprint>:<UTC RFC3339Nano startsAt>`. Entries expire 7 days after their last successful or duplicate occurrence and are pruned when the state file is loaded. Successful actions record the key; duplicate keys are skipped, accepted with status 200, and refresh the entry timestamp. Resolved alerts and unmatched alerts record nothing. A corrupt or unreadable state file is a fatal startup error.
+Deduplication state lives in `$HERDR_PLUGIN_STATE_DIR/grafana_dedupe.json` with mode `0600` and atomic temp-file-plus-rename writes. Keys are `<source>:<event id>`; Grafana events use `grafana:<fingerprint>:<UTC RFC3339Nano startsAt>`. Entries expire 7 days after their last successful or duplicate occurrence and are pruned when the state file is loaded and saved; an expired entry found during a duplicate check is treated as absent and removed. Successful actions record the key; duplicate keys are skipped, accepted with status 200, and refresh the entry timestamp. Resolved alerts and unmatched alerts record nothing. A corrupt or unreadable state file is a fatal startup error.
 
 For a batch of firing alerts, all alerts are parsed, dedupe-checked, routed, and prepared before any action executes. Actions execute in alert order and stop at the first failure; earlier successful alerts remain recorded in dedupe, and Grafana retries the failed and later alerts.
 

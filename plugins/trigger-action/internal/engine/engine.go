@@ -63,10 +63,15 @@ func (e *Engine) HandleEvents(ctx context.Context, events []event.Event) error {
 	defer e.mu.Unlock()
 
 	prepared := make([]preparedAction, 0, len(events))
+	seenInBatch := make(map[string]bool)
 	for i, ev := range events {
 		key := ""
 		if ev.ID != "" {
 			key = ev.Source + ":" + ev.ID
+			if seenInBatch[key] {
+				continue
+			}
+			seenInBatch[key] = true
 			seen, err := e.store.Seen(key)
 			if err != nil {
 				return fmt.Errorf("handle event %d: check dedupe key %q: %w", i, key, err)

@@ -21,7 +21,7 @@ This glossary defines the shared ubiquitous language used across the repository'
 :   The directory Herdr assigns to a plugin and exposes as `HERDR_PLUGIN_CONFIG_DIR`. It contains the rendered `config.json` read on every plugin invocation. See [Configuration reference](reference/configuration.md).
 
 `Dedupe`
-:   Persistent suppression of already-handled trigger events, keyed by `<source>:<event id>` in `$HERDR_PLUGIN_STATE_DIR/grafana_dedupe.json` with a 7-day time-to-live since the last successful or duplicate occurrence. Duplicates refresh the timestamp, and Grafana keys are `grafana:<fingerprint>:<UTC RFC3339Nano startsAt>`. See [Trigger Action Engine](explanation/trigger-action-engine.md) and [Trigger Action Reference](reference/trigger-action.md).
+:   Persistent suppression of already-handled trigger events, keyed by `<source>:<event id>` in `$HERDR_PLUGIN_STATE_DIR/grafana_dedupe.json` with a 7-day time-to-live since the last successful or duplicate occurrence. Entries are pruned on load and save; duplicates refresh the timestamp, and Grafana keys are `grafana:<fingerprint>:<UTC RFC3339Nano startsAt>`. See [Trigger Action Engine](explanation/trigger-action-engine.md) and [Trigger Action Reference](reference/trigger-action.md).
 
 `Diátaxis`
 :   A documentation taxonomy with four distinct page types: Tutorial, How-to, Reference, and Explanation. Each page in this repository belongs to exactly one type. See [How-to guides](how-to/index.md), [Reference](reference/index.md), and [Explanation](explanation/index.md).

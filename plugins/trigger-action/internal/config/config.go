@@ -74,6 +74,9 @@ func Load(path string) (Config, error) {
 	if cfg.Grafana.TimestampMaxSkewSeconds == 0 {
 		cfg.Grafana.TimestampMaxSkewSeconds = 300
 	}
+	if cfg.Grafana.TimestampMaxSkewSeconds < 0 {
+		return Config{}, fmt.Errorf("config %s: grafana.timestamp_max_skew_seconds must not be negative", path)
+	}
 
 	if cfg.ListenAddr == "" {
 		return Config{}, fmt.Errorf("config %s: missing listen_addr", path)

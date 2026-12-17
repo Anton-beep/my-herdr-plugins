@@ -29,7 +29,7 @@ This guide shows you how to configure the `trigger-action` plugin so Grafana can
 
    Set `vault_grafana_webhook_hmac_secret` to the generated value and save the file. Do not commit the generated value, `ansible/.vault_pass`, or decrypted vault content.
 
-3. Edit the non-secret variables in `ansible/group_vars/all/config.yml` for your machine:
+3. Edit the non-secret variables in `group_vars/all/config.yml` (relative to `ansible/`) for your machine:
 
    - `trigger_action_listen_addr` is the HTTP listen address, default `127.0.0.1:8787`.
    - `trigger_action_webhook_path` is the webhook path, default `/webhooks/grafana`, and must start with `/`.
@@ -38,7 +38,7 @@ This guide shows you how to configure the `trigger-action` plugin so Grafana can
    - `trigger_action_hmac_timestamp_max_skew_seconds` is the allowed timestamp skew, default `300`.
    - `trigger_action_routes` is the ordered route list. Each route has `match`, `action`, and `params`. Put specific label-matching routes before a catch-all route (`match: {}` or omitted `match`), because routes are evaluated in order and the first match wins.
 
-   For each `spawn_agent` route, edit `workspace` (the exact Herdr workspace label), `cwd` (an absolute existing directory), `agent_kind`, and `prompt_file` (a filename relative to the runtime prompts directory). The default route uses `investigations`, `{{ lookup('env', 'HOME') }}/investigations`, `pi`, and `investigate-generic.md`.
+   For each `spawn_agent` route, edit `workspace` (the exact Herdr workspace label), `cwd` (an absolute existing directory), `agent_kind`, and `prompt_file` (a filename relative to the runtime prompts directory). The default route uses `investigations`, `{{ lookup('env', 'HOME') }}/investigations`, `pi`, and `investigate-generic.md`. The default `cwd` is `~/investigations`; create that directory on the machine running Herdr or edit the route's `cwd` to an existing absolute directory, otherwise the first matching alert fails preparation and returns HTTP 500.
 
 4. Run the playbook from `ansible/` to render everything:
 

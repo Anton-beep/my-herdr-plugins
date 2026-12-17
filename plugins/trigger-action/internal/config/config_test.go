@@ -142,6 +142,15 @@ func TestLoadRejectsInvalidConfig(t *testing.T) {
 			wantSubstr: "grafana.hmac_secret",
 		},
 		{
+			name: "negative timestamp_max_skew_seconds",
+			content: `{
+				"listen_addr": "127.0.0.1:9099",
+				"grafana": {"hmac_secret": "secret", "timestamp_max_skew_seconds": -1},
+				"routes": [{"action": "spawn_agent"}]
+			}`,
+			wantSubstr: "timestamp_max_skew_seconds",
+		},
+		{
 			name: "no routes",
 			content: `{
 				"listen_addr": "127.0.0.1:9099",

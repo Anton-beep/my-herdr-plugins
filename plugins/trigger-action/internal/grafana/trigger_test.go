@@ -176,6 +176,29 @@ func TestHandlerRejectsBadRequestsAndAuth(t *testing.T) {
 		}
 	})
 
+	t.Run("mixed valid and invalid firing batch returns 400", func(t *testing.T) {
+		stub := &stubTriggerHandler{}
+		handler := newTestTrigger(triggerTestConfig(), nil).Handler(stub.handle)
+
+		body := []byte(`{
+			"status": "firing",
+			"alerts": [
+				{"status": "firing", "fingerprint": "fp-ok", "startsAt": "2026-01-02T03:04:05Z"},
+				{"status": "firing", "startsAt": "2026-01-02T03:04:05Z"}
+			]
+		}`)
+		req := signedTriggerRequest(http.MethodPost, triggerTestPath, body, secret)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+		}
+		if stub.callCount() != 0 {
+			t.Fatalf("handle calls = %d, want 0", stub.callCount())
+		}
+	})
+
 	t.Run("malformed JSON returns 400", func(t *testing.T) {
 		stub := &stubTriggerHandler{}
 		handler := newTestTrigger(triggerTestConfig(), nil).Handler(stub.handle)
@@ -298,6 +321,37 @@ func TestHandlerPassesBatchAndMapsErrors(t *testing.T) {
 			t.Fatalf("handle calls = %d, want 0", stub.callCount())
 		}
 	})
+}
+
+func TestHandlerAuthFailureLogsOmitSecretAndSignature(t *testing.T) {
+	const secret = "test-secret"
+	var logs bytes.Buffer
+	stub := &stubTriggerHandler{}
+	handler := newTestTrigger(triggerTestConfig(), log.New(&logs, "", 0)).Handler(stub.handle)
+
+	body := []byte(`{"status":"firing","alerts":[{"status":"firing","fingerprint":"fp","startsAt":"2026-01-02T03:04:05Z"}]}`)
+	supplied := grafanaSignBody("wrong-secret", body)
+	req := httptest.NewRequest(http.MethodPost, triggerTestPath, bytes.NewReader(body))
+	req.Header.Set(grafanaTestSignatureHeader, supplied)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+	if stub.callCount() != 0 {
+		t.Fatalf("handle calls = %d, want 0", stub.callCount())
+	}
+	output := logs.String()
+	if !strings.Contains(output, "authentication failed") {
+		t.Errorf("logs = %q, want authentication failure message", output)
+	}
+	if strings.Contains(output, secret) {
+		t.Errorf("logs = %q, must not contain configured secret", output)
+	}
+	if strings.Contains(output, supplied) {
+		t.Errorf("logs = %q, must not contain supplied signature", output)
+	}
 }
 
 func TestHandlerLogsTruncatedAlertsWarning(t *testing.T) {

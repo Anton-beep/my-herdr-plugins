@@ -54,18 +54,25 @@ func Open(path string) (*Store, error) {
 	return &Store{path: path, entries: entries}, nil
 }
 
-// Seen reports whether key is present and unexpired. When present, it refreshes
-// the key's timestamp and persists the state; the in-memory timestamp is
-// updated even if persistence fails.
+// Seen reports whether key is present and unexpired. An expired entry is
+// removed and reported as absent without refreshing its timestamp. When present
+// and unexpired, it refreshes the key's timestamp and persists the state; the
+// in-memory timestamp is updated even if persistence fails.
 func (s *Store) Seen(key string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, ok := s.entries[key]; !ok {
+	now := time.Now().UTC()
+	lastSeen, ok := s.entries[key]
+	if !ok {
+		return false, nil
+	}
+	if now.Sub(lastSeen) > TTL {
+		delete(s.entries, key)
 		return false, nil
 	}
 
-	s.entries[key] = time.Now().UTC()
+	s.entries[key] = now
 	if err := s.persistLocked(); err != nil {
 		return true, fmt.Errorf("seen dedupe key %q: %w", key, err)
 	}
@@ -85,6 +92,13 @@ func (s *Store) Record(key string) error {
 }
 
 func (s *Store) persistLocked() error {
+	now := time.Now().UTC()
+	for key, lastSeen := range s.entries {
+		if now.Sub(lastSeen) > TTL {
+			delete(s.entries, key)
+		}
+	}
+
 	data, err := json.Marshal(s.entries)
 	if err != nil {
 		return fmt.Errorf("encode state: %w", err)

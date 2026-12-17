@@ -30,6 +30,10 @@ const (
 	maxCommandOutputBytes = 4096
 )
 
+// commandWaitDelay bounds how long external commands wait for stdout/stderr
+// pipes held open by grandchildren after the process exits or its context ends.
+var commandWaitDelay = 5 * time.Second
+
 func main() {
 	log.SetFlags(0)
 	log.SetPrefix("trigger-action: ")
@@ -107,6 +111,7 @@ func runEnsureService(getenv func(string) string) error {
 
 func runCommand(ctx context.Context, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = commandWaitDelay
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		trimmed := strings.TrimSpace(string(output))
@@ -126,6 +131,14 @@ func capOutput(output string) string {
 }
 
 func runServe(getenv func(string) string) error {
+	signalCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	return runServeContext(signalCtx, getenv)
+}
+
+// runServeContext runs the service until parent is canceled or the trigger or
+// watchdog stops.
+func runServeContext(parent context.Context, getenv func(string) string) error {
 	configDir, err := requireEnv(getenv, "HERDR_PLUGIN_CONFIG_DIR")
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
@@ -168,24 +181,32 @@ func runServe(getenv func(string) string) error {
 	actionBaseCtx, cancelActions := context.WithCancel(context.Background())
 	defer cancelActions()
 
-	signalCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stopSignals()
-
-	runCtx, cancelRun := context.WithCancel(signalCtx)
+	runCtx, cancelRun := context.WithCancel(parent)
 	defer cancelRun()
 
 	eng := engine.New(route, registry, store, actionBaseCtx, logger)
 	trig := grafana.NewTrigger(cfg, logger)
 	watchdog := service.Watchdog{SocketPath: socketPath}
 
+	return coordinateServe(runCtx, cancelRun, cancelActions,
+		func(ctx context.Context) error { return trig.Run(ctx, eng.HandleEvents) },
+		func(ctx context.Context) error { return watchdog.Run(ctx) },
+	)
+}
+
+// coordinateServe runs triggerRun and watchdogRun under runCtx until either
+// returns, cancels the other, waits for it, and then cancels action execution.
+// Watchdog ErrHerdrGone and context cancellation shut down cleanly; trigger
+// errors take precedence and unexpected watchdog errors are wrapped.
+func coordinateServe(runCtx context.Context, cancelRun, cancelActions context.CancelFunc, triggerRun, watchdogRun func(context.Context) error) error {
 	triggerErrCh := make(chan error, 1)
 	go func() {
-		triggerErrCh <- trig.Run(runCtx, eng.HandleEvents)
+		triggerErrCh <- triggerRun(runCtx)
 	}()
 
 	watchdogErrCh := make(chan error, 1)
 	go func() {
-		watchdogErrCh <- watchdog.Run(runCtx)
+		watchdogErrCh <- watchdogRun(runCtx)
 	}()
 
 	var triggerErr, watchdogErr error

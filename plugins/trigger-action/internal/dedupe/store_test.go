@@ -119,6 +119,81 @@ func TestOpenPrunesExpiredEntries(t *testing.T) {
 	}
 }
 
+func TestSeenTreatsExpiredInMemoryEntryAsAbsentWithoutRefresh(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "dedupe.json")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	key := "grafana:fp:ts"
+	expired := time.Now().UTC().Add(-TTL - time.Hour).Truncate(time.Second)
+	store.entries[key] = expired
+	writeStateFile(t, path, map[string]time.Time{key: expired})
+
+	seen, err := store.Seen(key)
+	if err != nil {
+		t.Fatalf("Seen() error = %v", err)
+	}
+	if seen {
+		t.Error("Seen() = true, want false for expired entry")
+	}
+	if _, ok := store.entries[key]; ok {
+		t.Error("expired entry still present in memory after Seen")
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(%q) error = %v", path, err)
+	}
+	var state map[string]time.Time
+	if err := json.Unmarshal(data, &state); err != nil {
+		t.Fatalf("json.Unmarshal(%q) error = %v", path, err)
+	}
+	if ts, ok := state[key]; ok && !ts.Equal(expired) {
+		t.Errorf("persisted timestamp = %v, want unchanged expired timestamp %v", ts, expired)
+	}
+}
+
+func TestRecordPrunesExpiredEntriesOnSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "dedupe.json")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	now := time.Now().UTC()
+	expiredKey := "grafana:expired"
+	activeKey := "grafana:active"
+	store.entries[expiredKey] = now.Add(-TTL - time.Hour)
+	store.entries[activeKey] = now.Add(-time.Hour)
+
+	if err := store.Record("grafana:new"); err != nil {
+		t.Fatalf("Record() error = %v", err)
+	}
+	if _, ok := store.entries[expiredKey]; ok {
+		t.Error("expired entry still present in memory after persist")
+	}
+	if _, ok := store.entries[activeKey]; !ok {
+		t.Error("unexpired entry missing from memory after persist")
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(%q) error = %v", path, err)
+	}
+	var state map[string]time.Time
+	if err := json.Unmarshal(data, &state); err != nil {
+		t.Fatalf("json.Unmarshal(%q) error = %v", path, err)
+	}
+	if _, ok := state[expiredKey]; ok {
+		t.Errorf("persisted state contains expired key %q: %v", expiredKey, state)
+	}
+	for _, key := range []string{activeKey, "grafana:new"} {
+		if _, ok := state[key]; !ok {
+			t.Errorf("persisted state missing key %q: %v", key, state)
+		}
+	}
+}
+
 func TestCorruptStateFileIsFatal(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "dedupe.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

@@ -8,9 +8,14 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 const maxStderrBytes = 4096
+
+// commandWaitDelay bounds how long a Herdr CLI call waits for stdout/stderr
+// pipes held open by grandchildren after the process exits or its context ends.
+var commandWaitDelay = 5 * time.Second
 
 // ErrServerNotRunning reports that the default Herdr server is unavailable.
 var ErrServerNotRunning = errors.New("herdr server not running")
@@ -177,6 +182,7 @@ func (c *Client) run(ctx context.Context, args ...string) (json.RawMessage, erro
 	}
 
 	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.WaitDelay = commandWaitDelay
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

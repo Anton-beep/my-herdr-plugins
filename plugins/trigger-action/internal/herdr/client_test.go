@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func shellQuote(value string) string {
@@ -188,6 +190,32 @@ func TestStartAndPromptArgs(t *testing.T) {
 			"agent", "prompt", "alert-1", prompt,
 		})
 	})
+}
+
+func TestClientCommandWaitDelayBoundsGrandchildPipes(t *testing.T) {
+	previous := commandWaitDelay
+	commandWaitDelay = 50 * time.Millisecond
+	t.Cleanup(func() { commandWaitDelay = previous })
+
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "herdr")
+	script := "#!/bin/sh\nsleep 5 &\nexit 0\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake herdr: %v", err)
+	}
+
+	start := time.Now()
+	_, err := NewClient(bin).ListWorkspaces(context.Background())
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("ListWorkspaces() error = nil, want WaitDelay error")
+	}
+	if !errors.Is(err, exec.ErrWaitDelay) {
+		t.Errorf("ListWorkspaces() error = %v, want exec.ErrWaitDelay", err)
+	}
+	if elapsed > 2*time.Second {
+		t.Errorf("ListWorkspaces() took %v, want WaitDelay bound near 50ms", elapsed)
+	}
 }
 
 func TestServerNotRunningMapsSentinel(t *testing.T) {
