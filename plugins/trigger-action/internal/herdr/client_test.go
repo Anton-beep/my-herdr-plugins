@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Anton-beep/my-herdr-plugins/shared/executil"
 )
 
 func shellQuote(value string) string {
@@ -193,9 +195,9 @@ func TestStartAndPromptArgs(t *testing.T) {
 }
 
 func TestClientCommandWaitDelayBoundsGrandchildPipes(t *testing.T) {
-	previous := commandWaitDelay
-	commandWaitDelay = 50 * time.Millisecond
-	t.Cleanup(func() { commandWaitDelay = previous })
+	previous := executil.CommandWaitDelay
+	executil.CommandWaitDelay = 50 * time.Millisecond
+	t.Cleanup(func() { executil.CommandWaitDelay = previous })
 
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "herdr")

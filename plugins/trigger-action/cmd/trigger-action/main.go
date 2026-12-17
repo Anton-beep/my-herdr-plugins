@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -23,16 +22,10 @@ import (
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/prompt"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/router"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/service"
+	"github.com/Anton-beep/my-herdr-plugins/shared/executil"
 )
 
-const (
-	ensureServiceTimeout  = 15 * time.Second
-	maxCommandOutputBytes = 4096
-)
-
-// commandWaitDelay bounds how long external commands wait for stdout/stderr
-// pipes held open by grandchildren after the process exits or its context ends.
-var commandWaitDelay = 5 * time.Second
+const ensureServiceTimeout = 15 * time.Second
 
 func main() {
 	log.SetFlags(0)
@@ -110,24 +103,16 @@ func runEnsureService(getenv func(string) string) error {
 }
 
 func runCommand(ctx context.Context, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.WaitDelay = commandWaitDelay
+	cmd := executil.CommandContext(ctx, name, args...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		trimmed := strings.TrimSpace(string(output))
 		if trimmed != "" {
-			return fmt.Errorf("%w: %s", err, capOutput(trimmed))
+			return fmt.Errorf("%w: %s", err, executil.CapOutput(trimmed))
 		}
 		return err
 	}
 	return nil
-}
-
-func capOutput(output string) string {
-	if len(output) > maxCommandOutputBytes {
-		return output[:maxCommandOutputBytes]
-	}
-	return output
 }
 
 func runServe(getenv func(string) string) error {

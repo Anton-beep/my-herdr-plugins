@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/service"
+	"github.com/Anton-beep/my-herdr-plugins/shared/executil"
 )
 
 func writeServeTestEnv(t *testing.T, listenAddr string) func(string) string {
@@ -318,9 +319,9 @@ func TestRunServeContextCancelReturnsNil(t *testing.T) {
 }
 
 func TestRunCommandWaitDelayBoundsGrandchildPipes(t *testing.T) {
-	previous := commandWaitDelay
-	commandWaitDelay = 50 * time.Millisecond
-	t.Cleanup(func() { commandWaitDelay = previous })
+	previous := executil.CommandWaitDelay
+	executil.CommandWaitDelay = 50 * time.Millisecond
+	t.Cleanup(func() { executil.CommandWaitDelay = previous })
 
 	dir := t.TempDir()
 	script := filepath.Join(dir, "systemctl")

@@ -6,16 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
-	"time"
+
+	"github.com/Anton-beep/my-herdr-plugins/shared/executil"
 )
-
-const maxStderrBytes = 4096
-
-// commandWaitDelay bounds how long a Herdr CLI call waits for stdout/stderr
-// pipes held open by grandchildren after the process exits or its context ends.
-var commandWaitDelay = 5 * time.Second
 
 // ErrServerNotRunning reports that the default Herdr server is unavailable.
 var ErrServerNotRunning = errors.New("herdr server not running")
@@ -181,8 +175,7 @@ func (c *Client) run(ctx context.Context, args ...string) (json.RawMessage, erro
 		bin = "herdr"
 	}
 
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.WaitDelay = commandWaitDelay
+	cmd := executil.CommandContext(ctx, bin, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -224,14 +217,7 @@ func commandError(runErr error, stderr []byte) error {
 	}
 
 	if trimmed != "" {
-		return fmt.Errorf("herdr command failed (%w): %s", runErr, capStderr(trimmed))
+		return fmt.Errorf("herdr command failed (%w): %s", runErr, executil.CapOutput(trimmed))
 	}
 	return fmt.Errorf("herdr command failed: %w", runErr)
-}
-
-func capStderr(stderr string) string {
-	if len(stderr) > maxStderrBytes {
-		return stderr[:maxStderrBytes]
-	}
-	return stderr
 }
