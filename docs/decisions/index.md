@@ -13,3 +13,4 @@ ADRs are immutable once accepted. To change a decision, create a new numbered AD
 | 0003 | [Use Go standard library and per-plugin modules](0003-use-go-standard-library-and-per-plugin-modules.md) | Accepted | 2026-12-16 |
 | 0004 | [Notify on Herdr done status only](0004-notify-on-herdr-done-status-only.md) | Accepted | 2026-12-16 |
 | 0005 | [Manage secrets with Ansible Vault](0005-manage-secrets-with-ansible-vault.md) | Accepted | 2026-12-16 |
+| 0006 | [Supervise trigger-action with a systemd user service](0006-supervise-trigger-action-with-systemd-user-service.md) | Accepted | 2026-12-17 |

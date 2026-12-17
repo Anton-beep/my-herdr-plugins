@@ -2,9 +2,11 @@
 
 ## Purpose
 
-Herdr Plugins is a personal monorepo for plugins that extend the Herdr terminal/agent runtime. Each plugin is self-contained under `plugins/<name>/` and can be installed independently by Herdr from a GitHub subdirectory. The repository also owns the Ansible configuration that stores plugin credentials encrypted and renders local plugin config files.
+Herdr Plugins is a personal monorepo for plugins that extend the Herdr terminal/agent runtime. Each plugin is self-contained under `plugins/<name>/` and can be installed independently by Herdr from a GitHub subdirectory. The repository also owns the Ansible configuration that stores plugin credentials encrypted and renders local plugin config files, prompt files, and a systemd user unit.
 
 The first plugin, `telegram-notify`, sends a Telegram message when a coding agent finishes unseen work. Herdr reports that condition as the `done` agent status. The plugin is event-driven: Herdr runs a hook on `pane.agent_status_changed`, and the Go binary decides whether to send a notification.
+
+The second plugin, `trigger-action`, receives signed Grafana alert webhooks in a long-lived engine, matches firing alerts against ordered routes, and spawns coding agents in configured Herdr workspaces and working directories with templated prompt files. The engine runs in `herdr-trigger-action-plugin.service`, a systemd user service started and restarted by a Herdr startup hook, and exits when the default Herdr socket disappears.
 
 The primary audience is the repository owner, who develops and uses the plugins, and future contributors who maintain or extend them.
 
@@ -13,18 +15,21 @@ The primary audience is the repository owner, who develops and uses the plugins,
 | Priority | Quality goal | Motivation |
 |----------|--------------|------------|
 | 1 | Independent installability | Herdr installs each plugin from its own subdirectory; one plugin's changes must not break another's checkout or build. |
-| 2 | Credential security | Telegram credentials must never appear in plaintext in the repository or in error output. |
-| 3 | Simplicity and minimal dependencies | The plugin uses the Go standard library and a small event-driven surface with no daemon, polling, or retry machinery. |
-| 4 | Testability and verifiability | Behavior is covered by colocated Go tests, and the Ansible playbook can be verified against temporary directories without touching real Herdr configuration. |
-| 5 | Clear, maintainable documentation | Features and architecture choices are documented with docs-as-code, Diátaxis, arc42, and ADRs so future changes stay understandable. |
+| 2 | Credential and webhook security | Telegram credentials and the Grafana HMAC secret must never appear in plaintext in the repository or in error output, and trigger-action must authenticate webhook requests before parsing them. |
+| 3 | Simplicity and minimal dependencies | Both plugins use the Go standard library only; `telegram-notify` stays a stateless event hook, and `trigger-action` keeps its runtime surface minimal with systemd supervision instead of a custom daemon. |
+| 4 | Service lifecycle tied to Herdr | The trigger-action engine runs only while the default Herdr session is running: the startup hook starts or restarts it, and a socket watchdog exits it when Herdr disappears. |
+| 5 | Testability and verifiability | Behavior is covered by colocated Go tests, and the Ansible playbook can be verified against temporary directories, fake `herdr` and `systemctl` commands, and fake Unix sockets without touching real Herdr configuration or systemd user state. |
+| 6 | Clear, maintainable documentation | Features and architecture choices are documented with docs-as-code, Diátaxis, arc42, and ADRs so future changes stay understandable. |
 
 ## Stakeholders
 
 | Stakeholder | Interest |
-|-------------|----------|
-| Repository owner / plugin user | Wants notifications for unseen agent completions and easy management of personal plugins and credentials. |
+|-------------|-----------|
+| Repository owner / plugin user | Wants notifications for unseen agent completions, configurable alert-to-agent investigations, and easy management of personal plugins, prompts, and credentials. |
 | Maintainer / contributor | Needs a clear layout, conventions, tests, and architecture documentation to add or change plugins safely. |
-| Herdr runtime | Consumes plugin manifests, runs build and event-hook commands, and supplies plugin environment variables. |
+| Herdr runtime | Consumes plugin manifests, runs build commands, event hooks, and startup hooks, supplies plugin environment variables and the default session socket, and answers CLI workspace/tab/agent commands. |
+| Grafana | External alerting system that sends signed firing-alert webhooks to the trigger-action engine. |
+| systemd --user | Supervises `herdr-trigger-action-plugin.service`, restarts it on failure, and collects its stderr logs in journald. |
 | Telegram Bot API | External delivery service for outbound notification messages. |
 
 !!! warning "TODO"
