@@ -1,10 +1,10 @@
 package config
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
+
+	"github.com/Anton-beep/my-herdr-plugins/shared/configfile"
 )
 
 // Config holds the Telegram credentials rendered by Ansible into config.json.
@@ -16,14 +16,14 @@ type Config struct {
 // Load reads config.json from path, trims credential whitespace, and rejects
 // missing credentials without echoing their values in errors.
 func Load(path string) (Config, error) {
-	data, err := os.ReadFile(path)
+	data, err := configfile.Read(path)
 	if err != nil {
-		return Config{}, fmt.Errorf("read config %s: %w", path, err)
+		return Config{}, err
 	}
 
 	var cfg Config
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return Config{}, fmt.Errorf("parse config %s: %w", path, err)
+	if err := configfile.Decode(path, data, &cfg); err != nil {
+		return Config{}, err
 	}
 
 	cfg.TelegramBotToken = strings.TrimSpace(cfg.TelegramBotToken)

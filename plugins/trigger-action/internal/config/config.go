@@ -1,12 +1,11 @@
 package config
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
 	"strings"
+
+	"github.com/Anton-beep/my-herdr-plugins/shared/configfile"
 )
 
 // Config holds the trigger-action settings rendered by Ansible into config.json.
@@ -35,25 +34,14 @@ type Route struct {
 // Load reads config.json from path, applies defaults, validates required fields,
 // and never includes hmac_secret in errors.
 func Load(path string) (Config, error) {
-	data, err := os.ReadFile(path)
+	data, err := configfile.Read(path)
 	if err != nil {
-		return Config{}, fmt.Errorf("read config %s: %w", path, err)
+		return Config{}, err
 	}
 
 	var cfg Config
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cfg); err != nil {
-		return Config{}, fmt.Errorf("parse config %s: %w", path, err)
-	}
-
-	var trailing json.RawMessage
-	switch err := dec.Decode(&trailing); {
-	case err == io.EOF:
-	case err != nil:
-		return Config{}, fmt.Errorf("parse config %s: trailing data: %w", path, err)
-	default:
-		return Config{}, fmt.Errorf("parse config %s: unexpected trailing JSON value", path)
+	if err := configfile.DecodeStrict(path, data, &cfg); err != nil {
+		return Config{}, err
 	}
 
 	cfg.ListenAddr = strings.TrimSpace(cfg.ListenAddr)
