@@ -5,4 +5,5 @@ Reference pages contain dry, accurate, complete technical information about conf
 | Page | Description |
 |------|-------------|
 | [Configuration](configuration.md) | Environment variables, config file keys, manifest fields, Ansible variables, HTTP behavior, and error handling. |
+| [Trigger Action](trigger-action.md) | Manifest, subcommands, environment variables, config keys, route matching, template fields, prompt files, HMAC behavior, status codes, deduplication, `spawn_agent`, systemd unit, and Ansible variables for the trigger-action plugin. |
 | [Conventions](conventions.md) | Repository layout, Go style, plugin packaging, secrets handling, and documentation rules. |

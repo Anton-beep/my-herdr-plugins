@@ -1,0 +1,92 @@
+# Configure Trigger Action
+
+This guide shows you how to configure the `trigger-action` plugin so Grafana can deliver signed alert webhooks to a local systemd user service that spawns coding agents in Herdr. It covers storing the HMAC secret in Ansible Vault, creating prompt files, editing non-secret routes, running the Ansible playbook, configuring the Grafana contact point, and starting the service through Herdr.
+
+## Prerequisites
+
+- Herdr 0.9.5 or newer is installed on Linux and the plugin is installed manually, for example with `herdr plugin install Anton-beep/my-herdr-plugins/plugins/trigger-action`.
+- Ansible core 2.22.1 or newer is installed, the `herdr` CLI is on your `PATH` or passed through `herdr_bin`, and the gitignored `ansible/.vault_pass` file matches the committed vault file.
+- `openssl` is available to generate the HMAC secret.
+- A default Herdr session exists when you start the service; only the default session and its `HERDR_SOCKET_PATH` are supported.
+
+## Steps
+
+1. Create the prompt file referenced by your routes under `ansible/prompts/`. This directory is gitignored, and no real prompt content is committed. The default configuration route references `investigate-generic.md`, so create `ansible/prompts/investigate-generic.md` or change the route's `prompt_file` to a file you create:
+
+   ```bash
+   mkdir -p ansible/prompts
+   ```
+
+   Write a Go `text/template` body such as `# Investigate {{ .labels.alertname }}` with the event fields you need. The playbook copies each file's basename into `$HERDR_PLUGIN_CONFIG_DIR/prompts/` with directory mode `0700` and file mode `0600`. A missing runtime prompt file fails service startup when a route references it.
+
+2. Store the Grafana webhook HMAC secret in Ansible Vault. From the repository root, generate a value and open the encrypted vault:
+
+   ```bash
+   cd ansible
+   openssl rand -hex 32
+   ansible-vault edit group_vars/all/vault.yml
+   ```
+
+   Set `vault_grafana_webhook_hmac_secret` to the generated value and save the file. Do not commit the generated value, `ansible/.vault_pass`, or decrypted vault content.
+
+3. Edit the non-secret variables in `ansible/group_vars/all/config.yml` for your machine:
+
+   - `trigger_action_listen_addr` is the HTTP listen address, default `127.0.0.1:8787`.
+   - `trigger_action_webhook_path` is the webhook path, default `/webhooks/grafana`, and must start with `/`.
+   - `trigger_action_hmac_signature_header` is the signature header name, default `X-Grafana-Alerting-Signature`.
+   - `trigger_action_hmac_timestamp_header` is the optional timestamp header name, default empty for body-only signatures.
+   - `trigger_action_hmac_timestamp_max_skew_seconds` is the allowed timestamp skew, default `300`.
+   - `trigger_action_routes` is the ordered route list. Each route has `match`, `action`, and `params`. Put specific label-matching routes before a catch-all route (`match: {}` or omitted `match`), because routes are evaluated in order and the first match wins.
+
+   For each `spawn_agent` route, edit `workspace` (the exact Herdr workspace label), `cwd` (an absolute existing directory), `agent_kind`, and `prompt_file` (a filename relative to the runtime prompts directory). The default route uses `investigations`, `{{ lookup('env', 'HOME') }}/investigations`, `pi`, and `investigate-generic.md`.
+
+4. Run the playbook from `ansible/` to render everything:
+
+   ```bash
+   ansible-playbook playbook.yml
+   ```
+
+   To run only the trigger-action tasks, use `ansible-playbook playbook.yml --tags trigger-action`. The playbook asserts that `vault_grafana_webhook_hmac_secret` and `trigger_action_routes` are non-empty, calls `herdr plugin config-dir my-herdr-plugins.trigger-action`, writes `config.json` with mode `0600` in the config directory with mode `0700`, creates the runtime prompts directory with mode `0700`, copies prompt files with mode `0600`, renders `$XDG_CONFIG_HOME/systemd/user/herdr-trigger-action-plugin.service` (default `~/.config/systemd/user/herdr-trigger-action-plugin.service`) with mode `0644`, and runs `systemctl --user daemon-reload` when the unit changed. The playbook never enables, starts, or restarts the service.
+
+5. Verify that the rendered files and unit exist without printing the config contents:
+
+   ```bash
+   config_dir="$(herdr plugin config-dir my-herdr-plugins.trigger-action)"
+   systemd_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+   stat -c '%a %n' "$config_dir" "$config_dir/config.json" "$config_dir/prompts" "$systemd_dir" "$systemd_dir/herdr-trigger-action-plugin.service"
+   ```
+
+   The config directory, prompts directory, and systemd user directory should report `700`; `config.json` and copied prompt files should report `600`; the unit file should report `644`.
+
+6. Configure the Grafana webhook contact point:
+
+   1. In Grafana, open **Alerts & IRM** → **Alerting** → **Notification configuration** → **Contact points**.
+   2. Add a contact point and select **Webhook** as the integration type.
+   3. Set **URL** to `http://<host>:<port>/webhooks/grafana`, using the host and port from `trigger_action_listen_addr` and the path from `trigger_action_webhook_path`. The default `127.0.0.1:8787` accepts local connections only; use a reachable listen address and firewall rules if Grafana runs elsewhere.
+   4. Set the HTTP method to **POST**.
+   5. Set **HMAC Signature Secret** to the exact value stored in `vault_grafana_webhook_hmac_secret`.
+   6. Set **HMAC Signature Header** to `X-Grafana-Alerting-Signature` or the configured `trigger_action_hmac_signature_header`.
+   7. Leave **Timestamp Header** empty when `trigger_action_hmac_timestamp_header` is empty. If you configure a timestamp header in `config.yml`, enter the same header name in Grafana; the plugin requires a Unix-seconds timestamp in that header and verifies the HMAC over `timestamp + ":" + body`, rejecting timestamps outside the configured skew.
+   8. Save the contact point and route your alerts to it through the notification policy or the alert rule's contact point selection. Only firing alerts are processed; resolved alerts are ignored.
+
+7. Start or restart Herdr so the startup hook runs `./bin/trigger-action ensure-service`. The hook writes `$HERDR_PLUGIN_STATE_DIR/run-service.sh` with mode `0700` and runs `systemctl --user restart herdr-trigger-action-plugin.service`, which starts the service even though the unit is not enabled. After later changes to `config.json`, prompt files, or the unit, either restart Herdr or run the manual restart:
+
+   ```bash
+   systemctl --user restart herdr-trigger-action-plugin.service
+   ```
+
+   A manual restart works only after the launcher exists from a Herdr startup hook run. `serve` loads config and prompt templates once at startup, so changes require this restart.
+
+8. Inspect the service log and confirm the webhook server started without errors:
+
+   ```bash
+   journalctl --user -u herdr-trigger-action-plugin.service -f
+   ```
+
+   Log lines use the prefix `trigger-action: `. The service exits with status 0 when the default Herdr socket disappears or when it receives `SIGTERM`/`SIGINT`, and exits with status 1 on startup or runtime errors.
+
+## Safe verification of playbook changes
+
+Do not test playbook changes against your real Herdr configuration or real systemd user state. Use temporary config and state directories, a fake `herdr_bin` that prints a temporary config directory, a fake `trigger_action_systemctl_bin`, and a temporary unit destination. The playbook's `trigger_action_systemd_user_dir` and `trigger_action_systemctl_bin` variables override the unit destination and systemctl command, and `HOME`/`XDG_*` determine the state directory. Remove temporary directories after stopping the test service.
+
+See the [Trigger Action Reference](../reference/trigger-action.md) for the exact config keys, route matching, template fields, prompt resolution, HMAC behavior, status codes, dedupe state, spawn_agent parameters, and Ansible variables.

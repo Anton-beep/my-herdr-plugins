@@ -7,11 +7,13 @@ Setting up this repository does not install, link, or enable any plugin in your 
 ## Plugins
 
 - `telegram-notify` — sends a Telegram message when a coding agent finishes unseen work.
+- `trigger-action` — receives signed Grafana alert webhooks and spawns coding agents in configured Herdr workspaces with templated prompts.
 
-After the repository is published, install the plugin with:
+After the repository is published, install each plugin manually from its subdirectory, for example:
 
 ```bash
 herdr plugin install Anton-beep/my-herdr-plugins/plugins/telegram-notify
+herdr plugin install Anton-beep/my-herdr-plugins/plugins/trigger-action
 ```
 
 ## Documentation
