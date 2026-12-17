@@ -5,9 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/Anton-beep/my-herdr-plugins/shared/atomicfile"
 )
 
 // TTL is how long a recorded key remains active since its last occurrence.
@@ -104,38 +105,5 @@ func (s *Store) persistLocked() error {
 		return fmt.Errorf("encode state: %w", err)
 	}
 
-	dir := filepath.Dir(s.path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create state directory %s: %w", dir, err)
-	}
-
-	tmp, err := os.CreateTemp(dir, ".dedupe-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp state file in %s: %w", dir, err)
-	}
-	tmpPath := tmp.Name()
-	removeTemp := true
-	defer func() {
-		if removeTemp {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("set mode on temp state file %s: %w", tmpPath, err)
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp state file %s: %w", tmpPath, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp state file %s: %w", tmpPath, err)
-	}
-	if err := os.Rename(tmpPath, s.path); err != nil {
-		return fmt.Errorf("replace state file %s: %w", s.path, err)
-	}
-
-	removeTemp = false
-	return nil
+	return atomicfile.WriteFile(s.path, data, 0o600)
 }

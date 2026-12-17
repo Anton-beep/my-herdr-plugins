@@ -3,9 +3,10 @@ package service
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Anton-beep/my-herdr-plugins/shared/atomicfile"
 )
 
 // UnitName is the systemd user unit that hosts the trigger-action engine.
@@ -78,38 +79,9 @@ func shellQuote(value string) string {
 }
 
 func writeLauncher(stateDir, content string) error {
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
-		return fmt.Errorf("ensure service: create state directory %s: %w", stateDir, err)
-	}
-
 	target := filepath.Join(stateDir, LauncherName)
-
-	tmp, err := os.CreateTemp(stateDir, LauncherName+".tmp-*")
-	if err != nil {
-		return fmt.Errorf("ensure service: create launcher temp file in %s: %w", stateDir, err)
+	if err := atomicfile.WriteFile(target, []byte(content), 0o700); err != nil {
+		return fmt.Errorf("ensure service: %w", err)
 	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-
-	if err := tmp.Chmod(0o700); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("ensure service: chmod launcher %s: %w", tmpPath, err)
-	}
-	if _, err := tmp.WriteString(content); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("ensure service: write launcher %s: %w", tmpPath, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("ensure service: close launcher %s: %w", tmpPath, err)
-	}
-	if err := os.Rename(tmpPath, target); err != nil {
-		return fmt.Errorf("ensure service: install launcher %s: %w", target, err)
-	}
-	cleanup = false
 	return nil
 }
