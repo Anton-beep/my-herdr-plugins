@@ -1,12 +1,12 @@
 # Telegram Notify
 
-Herdr plugin (`my-herdr-plugins.telegram-notify`) that sends a Telegram message when a coding agent finishes unseen work and remains in the `done` state for 5 minutes.
+Herdr plugin (`my-herdr-plugins.telegram-notify`, version `0.3.0`) that sends a Telegram message when a coding agent finishes unseen work (`done`) or is blocked waiting for input (`blocked`) and remains in that status for 5 minutes.
 
 ## When it notifies
 
-The plugin manifest hooks `pane.agent_status_changed` and runs `./bin/telegram-notify`. A notification is considered only when `data.agent_status` is `done`, compared case-insensitively after trimming whitespace. All other statuses exit successfully without reading context, querying Herdr, waiting, or making a network request.
+The plugin manifest hooks `pane.agent_status_changed` and runs `./bin/telegram-notify`. A notification is considered only when `data.agent_status` is `done` or `blocked`, compared case-insensitively after trimming whitespace. Herdr reports `done` for finished work the user has not seen and `blocked` when the agent is waiting at a recognized approval or question UI that needs input. All other statuses exit successfully without reading context, querying Herdr, waiting, or making a network request.
 
-For a `done` event, the plugin requires `data.pane_id`, reads the agent's live state with `herdr agent get <pane_id>` through `HERDR_BIN_PATH` (falling back to `herdr` on `PATH`), and records `state_change_seq`. It waits 5 minutes, then reads the agent state again. A Telegram message is sent only when the agent is still `done` with the same `state_change_seq`. If the agent was already seen (`idle`), changed state or completed again during the wait, or no longer exists, the plugin exits successfully without sending.
+For a `done` or `blocked` event, the plugin requires `data.pane_id`, reads the agent's live state with `herdr agent get <pane_id>` through `HERDR_BIN_PATH` (falling back to `herdr` on `PATH`), and records `agent_status` and `state_change_seq`. It waits 5 minutes, then reads the agent state again. A Telegram message is sent only when the live status still matches the event status and the `state_change_seq` is unchanged. If the live status differs (for example a `blocked` agent is no longer blocked, or a `done` completion was already seen), the agent changed state or repeated the status during the wait, or the agent no longer exists, the plugin exits successfully without sending.
 
 Messages look like this:
 
@@ -15,9 +15,16 @@ Messages look like this:
 <workspace> · <tab>
 ```
 
+or, for a blocked agent:
+
+```text
+⚠️ <agent> blocked
+<workspace> · <tab>
+```
+
 The second line is omitted when both workspace and tab details are unavailable. The agent name falls back through `display_agent`, `agent`, `context.focused_pane_agent`, and finally `Agent`.
 
-Missing or malformed config, malformed event JSON or context JSON on a `done` event, a missing `pane_id`, a failed Herdr agent state query, and Telegram API failures are written to stderr as `telegram-notify: <error>` and exit with status 1. The bot token is never included in error output.
+Missing or malformed config, malformed event JSON, malformed context JSON on a `done` or `blocked` event, a missing `pane_id` on an accepted event, a failed Herdr agent state query, and Telegram API failures are written to stderr as `telegram-notify: <error>` and exit with status 1. The bot token is never included in error output.
 
 ## Configuration
 
@@ -46,7 +53,7 @@ go vet ./...
 go build -trimpath -o bin/telegram-notify ./cmd/telegram-notify
 ```
 
-A manual smoke check for a non-`done` event exits 0 without Herdr lookup or network access:
+A manual smoke check for a non-accepted event (`idle`, `working`, or `unknown`) exits 0 without Herdr lookup or network access; accepted statuses are `done` and `blocked`:
 
 ```bash
 tmp="$(mktemp -d)"
@@ -58,4 +65,4 @@ HERDR_PLUGIN_CONTEXT_JSON='not json' \
 rm -rf "$tmp" bin/telegram-notify
 ```
 
-A successful `done` event keeps the hook process running for 5 minutes before the final state check and Telegram request. The built `bin/telegram-notify` binary is gitignored and is not committed.
+A successful `done` or `blocked` event keeps the hook process running for 5 minutes before the final state check and Telegram request. The built `bin/telegram-notify` binary is gitignored and is not committed.

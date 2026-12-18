@@ -1,7 +1,7 @@
 # ADR-0004: Notify on Herdr done status only
 
 - **Date:** 2026-12-16
-- **Status:** Superseded by [ADR-0010](0010-delay-done-notifications.md)
+- **Status:** Superseded by [ADR-0010](0010-delay-done-notifications.md) and [ADR-0011](0011-notify-on-blocked-status.md)
 - **Deciders:** Repository owner
 
 ## Context

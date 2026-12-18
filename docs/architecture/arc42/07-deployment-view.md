@@ -56,7 +56,7 @@ flowchart LR
         Dedupe["grafana_dedupe.json"]
         Snapshot["runtime_state.json"]
         Panel["trigger-action panel (TUI pane)"]
-        Herdr -->|done event hook| TelegramPlugin
+        Herdr -->|done or blocked event hook| TelegramPlugin
         Unit --> Systemd
         Systemd -->|ExecStart| Launcher
         Launcher --> Engine
@@ -84,7 +84,7 @@ flowchart LR
 
 ## Operational notes
 
-- `telegram-notify` has no service to start or stop. Herdr launches the binary per matching event, and each run reads `config.json` fresh, so credential rotation only requires editing the vault and re-running the playbook with no Herdr restart. A `done` event keeps its event-hook process alive for the 5-minute delay before the final state check and notification.
+- `telegram-notify` has no service to start or stop. Herdr launches the binary per matching event, and each run reads `config.json` fresh, so credential rotation only requires editing the vault and re-running the playbook with no Herdr restart. A `done` or `blocked` event keeps its event-hook process alive for the 5-minute delay before the final state check and notification.
 - `trigger-action` setup is manual and ordered: install/link the plugin in Herdr, create gitignored prompt files under `ansible/prompts/`, fill `vault_grafana_webhook_hmac_secret` with `ansible-vault edit`, edit non-secret variables in `ansible/group_vars/all/trigger-action.yml`, and run `ansible-playbook playbook.yml` from `ansible/`.
 - The playbook writes trigger-action `config.json`, copies prompt files, renders the `systemd --user` unit, and runs `systemctl --user daemon-reload` only when the unit template changed. It never enables, starts, or restarts the service.
 - Start or restart Herdr so the startup hook runs `./bin/trigger-action ensure-service`. The hook writes `$HERDR_PLUGIN_STATE_DIR/run-service.sh` and runs `systemctl --user restart herdr-trigger-action-plugin.service`. A manual service restart works only after a start hook has written the launcher.

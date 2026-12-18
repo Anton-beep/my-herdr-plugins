@@ -12,7 +12,7 @@ graph LR
     Ansible -->|renders systemd user unit| Systemd["systemd --user"]
     Ansible -->|herdr plugin config-dir| Herdr
     Herdr -->|event hook| Telegram["telegram-notify plugin"]
-    Telegram -->|HTTPS sendMessage on done| BotAPI["Telegram Bot API"]
+    Telegram -->|HTTPS sendMessage on done or blocked| BotAPI["Telegram Bot API"]
     BotAPI -->|message| Chat["Telegram chat"]
     Herdr -->|startup hook ensure-service| TriggerAction["trigger-action plugin"]
     TriggerAction -->|writes launcher, restarts unit| Systemd
@@ -70,7 +70,7 @@ A C4 Level 1 context diagram for `telegram-notify` is in [Diagrams](../diagrams/
 | In scope | Out of scope |
 |----------|--------------|
 | Plugin source, root Go module, tests, manifests, READMEs, shared helpers under `shared/`, and systemd unit templates | Herdr runtime implementation and agent lifecycle |
-| Outbound Telegram `sendMessage` notification on `done` after a 5-minute live-state recheck | Telegram polling, replies, commands, or other Bot API methods |
+| Outbound Telegram `sendMessage` notification on `done` or `blocked` after a 5-minute live-state recheck | Telegram polling, replies, commands, or other Bot API methods |
 | Grafana webhook verification, firing-alert parsing, ordered routing, persistent dedupe, and `spawn_agent` execution | Grafana polling, Grafana Live/socket integration, resolved-alert handling, or triggers other than Grafana (only optional `schedule` and `next_check` snapshot fields are defined) |
 | Read-only runtime snapshot and trigger TUI panel opened through the manifest pane entrypoint | Native Herdr sidebar sections, mutating panel controls, panel HTTP/metrics endpoints, log streaming, or new network listeners |
 | Trigger-action service lifecycle through the Herdr startup hook, launcher, systemd user service, and socket watchdog | Named Herdr sessions, multiple Herdr servers, macOS/launchd, or Windows support |

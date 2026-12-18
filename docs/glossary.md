@@ -9,13 +9,16 @@ This glossary defines the shared ubiquitous language used across the repository'
 :   Architecture Decision Record. A short, numbered, immutable record of one significant decision, its context, options, and consequences. See [Architecture Decisions](decisions/index.md).
 
 `Agent status`
-:   The state Herdr reports for a coding agent pane, such as `working`, `blocked`, `idle`, `done`, or `unknown`. Only `done` triggers a notification. See the `Done status` entry below and the [Configuration reference](reference/configuration.md).
+:   The state Herdr reports for a coding agent pane, such as `working`, `blocked`, `idle`, `done`, or `unknown`. Only `done` and `blocked` trigger a notification. See the `Done status` and `Blocked status` entries below and the [Configuration reference](reference/configuration.md).
 
 `Ansible Vault`
 :   Ansible's encryption feature used to store plugin credentials in `ansible/group_vars/all/vault.yml`. Decrypted with the gitignored `ansible/.vault_pass` file. See [Configuration reference](reference/configuration.md).
 
 `arc42`
 :   An eleven-section template for describing software architecture. The repository's architecture documentation lives under [arc42](architecture/arc42/01-introduction.md).
+
+`Blocked status`
+:   Herdr's `blocked` agent status, meaning the agent is waiting at a recognized approval or question UI that needs input. `telegram-notify` waits 5 minutes and notifies only if `blocked` persists with the same `state_change_seq`, labelling the message `⚠️ <agent> blocked`. See the [Domain model](explanation/domain-model.md#events-statuses-and-the-meaning-of-done).
 
 `Config directory`
 :   The directory Herdr assigns to a plugin and exposes as `HERDR_PLUGIN_CONFIG_DIR`. It contains the rendered `config.json` read on every plugin invocation. See [Configuration reference](reference/configuration.md).
@@ -27,7 +30,7 @@ This glossary defines the shared ubiquitous language used across the repository'
 :   A documentation taxonomy with four distinct page types: Tutorial, How-to, Reference, and Explanation. Each page in this repository belongs to exactly one type. See [How-to guides](how-to/index.md), [Reference](reference/index.md), and [Explanation](explanation/index.md).
 
 `Done status`
-:   Herdr's `done` agent status, meaning the agent is idle and its completion has not been marked seen. A completion in the actively viewed tab becomes `idle`, so reacting only to `done` avoids notifying while the user is looking at the result. `telegram-notify` waits 5 minutes and notifies only if `done` persists with the same `state_change_seq`. See the [Domain model](explanation/domain-model.md#events-statuses-and-the-meaning-of-done).
+:   Herdr's `done` agent status, meaning the agent is idle and its completion has not been marked seen. A completion in the actively viewed tab becomes `idle`, so reacting to `done` avoids notifying while the user is looking at the result. `telegram-notify` waits 5 minutes and notifies only if `done` persists with the same `state_change_seq`, labelling the message `✅ <agent> finished`. See the [Domain model](explanation/domain-model.md#events-statuses-and-the-meaning-of-done).
 
 `Event hook`
 :   A command declared in a plugin manifest and run by Herdr for a specific event. The `telegram-notify` manifest hooks `pane.agent_status_changed` and runs `./bin/telegram-notify`. See [Runtime view](architecture/arc42/06-runtime-view.md).
@@ -54,7 +57,7 @@ This glossary defines the shared ubiquitous language used across the repository'
 :   The shared packages under `shared/` inside the repository's single root Go module `github.com/Anton-beep/my-herdr-plugins`: `configfile`, `atomicfile`, and `executil`. Herdr retains the repository root in its managed plugin checkout, so plugin builds import these packages directly without vendored copies. See [ADR-0008](decisions/0008-use-one-root-go-module.md) and [Conventions](reference/conventions.md).
 
 `State change sequence`
-:   Herdr's `state_change_seq` value for an agent pane, which changes when the agent's status changes. `telegram-notify` captures it on the `done` event and compares it after the 5-minute delay so a newer completion does not trigger an early notification. See [Request lifecycle](explanation/request-lifecycle.md).
+:   Herdr's `state_change_seq` value for an agent pane, which changes when the agent's status changes. `telegram-notify` captures it on `done` and `blocked` events and compares it after the 5-minute delay so a newer status change does not trigger an early notification. See [Request lifecycle](explanation/request-lifecycle.md).
 
 `Telegram Bot API`
 :   The external HTTPS service used by the plugin's `sendMessage` endpoint to deliver notifications to a Telegram chat. See [Domain model](explanation/domain-model.md).

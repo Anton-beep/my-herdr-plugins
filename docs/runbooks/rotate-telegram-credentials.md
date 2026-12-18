@@ -30,7 +30,7 @@ This runbook describes how to rotate the Telegram bot token or chat id for `tele
 
    Expect `700` for the directory and `600` for `config.json`.
 
-6. Optionally verify the plugin still ignores non-`done` events with a temporary config directory and smoke event from the [Local Development Setup](../tutorials/local-dev-setup.md#step-4-run-a-safe-smoke-check).
+6. Optionally verify the plugin still ignores non-accepted events (`idle`, `working`, or `unknown`; accepted statuses are `done` and `blocked`) with a temporary config directory and smoke event from the [Local Development Setup](../tutorials/local-dev-setup.md#step-4-run-a-safe-smoke-check).
 
 ## Verification checklist
 
@@ -38,7 +38,7 @@ This runbook describes how to rotate the Telegram bot token or chat id for `tele
 - `config.json` exists in the directory printed by `herdr plugin config-dir my-herdr-plugins.telegram-notify`.
 - Directory mode is `0700`; `config.json` mode is `0600`.
 - No plaintext token, decrypted vault content, or rendered `config.json` appears in `git status`.
-- The next real `done` event delivers a Telegram message using the new credentials.
+- The next real `done` or `blocked` event delivers a Telegram message using the new credentials.
 
 ## Rollback
 

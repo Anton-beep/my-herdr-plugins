@@ -31,7 +31,7 @@ graph LR
     Herdr -->|pane.agent_status_changed event + context env vars| Plugin
     Plugin -->|herdr agent get status + state_change_seq| Herdr
     ConfigDir -->|config.json credentials| Plugin
-    Plugin -->|HTTPS POST sendMessage after 5 min if still done| TelegramAPI
+    Plugin -->|HTTPS POST sendMessage after 5 min if still done or blocked and unchanged| TelegramAPI
     TelegramAPI -->|delivers notification| TelegramChat
     TelegramChat -->|message seen by| User
     Maintainer -->|previews/edits docs| Docs
@@ -52,4 +52,4 @@ graph LR
 
 ## Reading the diagram
 
-The plugin has two independent inputs: Herdr supplies the event and context environment variables and answers the live `herdr agent get` state checks, while the rendered `config.json` supplies credentials. Its only outbound interaction with the internet is the HTTPS `sendMessage` call to the Telegram Bot API, made only when a `done` completion remains unchanged and unseen after 5 minutes. Credential configuration happens locally through Ansible Vault and the Herdr CLI, separately from runtime event handling. See [Runtime View](../arc42/06-runtime-view.md) for the sequence of calls.
+The plugin has two independent inputs: Herdr supplies the event and context environment variables and answers the live `herdr agent get` state checks, while the rendered `config.json` supplies credentials. Its only outbound interaction with the internet is the HTTPS `sendMessage` call to the Telegram Bot API, made only when a `done` or `blocked` event remains in the same status unchanged after 5 minutes. Credential configuration happens locally through Ansible Vault and the Herdr CLI, separately from runtime event handling. See [Runtime View](../arc42/06-runtime-view.md) for the sequence of calls.

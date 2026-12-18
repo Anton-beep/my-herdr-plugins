@@ -1,6 +1,6 @@
 # Telegram Notify
 
-`telegram-notify` is the repository's Telegram notification plugin (`my-herdr-plugins.telegram-notify`, version `0.2.0`). It sends an outbound Telegram `sendMessage` request when an agent reports the `done` status, meaning the agent finished unseen work, and remains `done` with the same `state_change_seq` after a 5-minute delay. It targets Herdr `0.9.5+` on Linux and macOS.
+`telegram-notify` is the repository's Telegram notification plugin (`my-herdr-plugins.telegram-notify`, version `0.3.0`). It sends an outbound Telegram `sendMessage` request when an agent reports the `done` status, meaning the agent finished unseen work, or the `blocked` status, meaning it is waiting at a recognized approval or question dialog that needs input, and remains in that status with the same `state_change_seq` after a 5-minute delay. It targets Herdr `0.9.5+` on Linux and macOS.
 
 ## Install in Herdr
 
@@ -81,7 +81,7 @@ The plugin reads `<HERDR_PLUGIN_CONFIG_DIR>/config.json` on every event invocati
 }
 ```
 
-Changes take effect on the next event without restarting Herdr. On `done` events, the plugin reads live agent state through `HERDR_BIN_PATH` (or `herdr` on `PATH`). See the [Configuration Reference](../reference/configuration.md) for environment variables, message rules, HTTP details, and exit statuses.
+Changes take effect on the next event without restarting Herdr. On `done` and `blocked` events, the plugin reads live agent state through `HERDR_BIN_PATH` (or `herdr` on `PATH`). See the [Configuration Reference](../reference/configuration.md) for environment variables, message rules, HTTP details, and exit statuses.
 
 ## Related pages
 
@@ -89,6 +89,7 @@ Changes take effect on the next event without restarting Herdr. On `done` events
 - [Configuration Reference](../reference/configuration.md)
 - [Domain Model](../explanation/domain-model.md)
 - [Request Lifecycle](../explanation/request-lifecycle.md)
+- [ADR-0011: Notify on blocked status](../decisions/0011-notify-on-blocked-status.md)
 - [ADR-0004: Notify on Herdr done status only](../decisions/0004-notify-on-herdr-done-status-only.md)
 - [ADR-0010: Delay done notifications by five minutes](../decisions/0010-delay-done-notifications.md)
 - [ADR-0005: Manage secrets with Ansible Vault and rendered config](../decisions/0005-manage-secrets-with-ansible-vault.md)

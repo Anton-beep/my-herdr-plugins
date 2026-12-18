@@ -1,8 +1,8 @@
 # 06 Runtime View
 
-## Scenario 1: Agent finishes unseen work (`done`) and remains done
+## Scenario 1: Agent finishes unseen work (`done`) or is blocked (`blocked`) and remains in that status
 
-Herdr emits `pane.agent_status_changed` with `data.agent_status` equal to `done`. The event hook runs the compiled plugin, which checks live agent state, waits 5 minutes, rechecks state, and sends one Telegram message only if the same completion is still done and unseen.
+Herdr emits `pane.agent_status_changed` with `data.agent_status` equal to `done` or `blocked`. The event hook runs the compiled plugin, which checks live agent state, waits 5 minutes, rechecks state, and sends one Telegram message only if the same status is still unchanged. The message first line is `✅ <agent> finished` for `done` or `⚠️ <agent> blocked` for `blocked`.
 
 ```mermaid
 sequenceDiagram
@@ -21,14 +21,14 @@ sequenceDiagram
     N->>N: Require pane_id, ParseContext
     N->>R: AgentState(ctx, pane_id)
     R->>H: herdr agent get <pane_id>
-    H-->>R: agent_status done, state_change_seq 7
-    R-->>N: AgentState{Status: done, StateChangeSeq: 7}
+    H-->>R: agent_status done or blocked, state_change_seq 7
+    R-->>N: AgentState{Status: done or blocked, StateChangeSeq: 7}
     N->>N: Sleep 5 minutes
     N->>R: AgentState(ctx, pane_id)
     R->>H: herdr agent get <pane_id>
-    H-->>R: agent_status done, state_change_seq 7
-    R-->>N: AgentState{Status: done, StateChangeSeq: 7}
-    N->>N: Status still done and state_change_seq unchanged
+    H-->>R: agent_status done or blocked, state_change_seq 7
+    R-->>N: AgentState{Status: done or blocked, StateChangeSeq: 7}
+    N->>N: Status still matches event status and state_change_seq unchanged
     N->>T: SendMessage(token, chatID, formatted message)
     T->>A: POST /bot<token>/sendMessage (10s timeout)
     A-->>T: 200 OK
@@ -37,11 +37,11 @@ sequenceDiagram
     M-->>H: Exit 0
 ```
 
-If the initial read returns a non-`done` status or `agent_not_found`, the plugin skips the wait and exits `0`. If the second read returns a non-`done` status, `agent_not_found`, or a different `state_change_seq`, the plugin exits `0` without calling Telegram. The message includes a second line only when workspace or tab information is available; exact fallback rules are in the [Configuration Reference](../../reference/configuration.md).
+If the initial read returns a status that differs from the event status or `agent_not_found`, the plugin skips the wait and exits `0`. If the second read returns a status that differs from the event status, `agent_not_found`, or a different `state_change_seq`, the plugin exits `0` without calling Telegram. The message includes a second line only when workspace or tab information is available; exact fallback rules are in the [Configuration Reference](../../reference/configuration.md).
 
-## Scenario 2: Agent status is not `done`
+## Scenario 2: Agent status is neither `done` nor `blocked`
 
-Herdr invokes the hook for any `pane.agent_status_changed` event, including `working`, `blocked`, `idle`, and `unknown`. The plugin loads config, parses the event, and exits successfully without parsing context, querying Herdr agent state, waiting, or calling Telegram.
+Herdr invokes the hook for any `pane.agent_status_changed` event, including `working`, `idle`, and `unknown`, as well as any other non-accepted status. The plugin loads config, parses the event, and exits successfully without parsing context, querying Herdr agent state, waiting, or calling Telegram.
 
 ```mermaid
 sequenceDiagram
@@ -49,7 +49,7 @@ sequenceDiagram
     participant M as main.go
     participant N as internal/notify
     participant G as internal/herdr
-    H->>M: Execute hook with non-done status
+    H->>M: Execute hook with non-accepted status
     M->>M: Load config.json
     M->>N: Handler.Handle(...)
     N->>G: ParseEvent(eventJSON)
@@ -60,7 +60,7 @@ sequenceDiagram
     M-->>H: Exit 0; no context parse, agent query, wait, or HTTP request
 ```
 
-An invalid or missing config still fails before this gate, because configuration is loaded first. Malformed context JSON is ignored for non-`done` events.
+An invalid or missing config still fails before this gate, because configuration is loaded first. Malformed context JSON is ignored for non-accepted events.
 
 ## Scenario 3: Credentials rendered from Ansible Vault
 
@@ -389,9 +389,9 @@ The panel never writes the snapshot or reads `config.json`; it only displays wha
 | Missing `HERDR_PLUGIN_CONFIG_DIR` | `telegram-notify` `main.go` | stderr `telegram-notify: HERDR_PLUGIN_CONFIG_DIR is not set`, exit `1`. |
 | Missing/malformed `config.json` or empty Telegram credential | `telegram-notify` `internal/config` | stderr error naming the path/field, exit `1`, no network call. |
 | Malformed event JSON | `telegram-notify` `internal/herdr.ParseEvent` | stderr parse error, exit `1`, no network call. |
-| Missing `pane_id` on `done` | `telegram-notify` `internal/notify.Handle` | stderr error mentioning `pane_id`, exit `1`, no state query or network call. |
-| Malformed context JSON on `done` | `telegram-notify` `internal/herdr.ParseContext` | stderr parse error, exit `1`, no state query or network call. |
-| `done` completion seen, changed, superseded, or agent not found | `telegram-notify` `internal/notify.Handle` | exit `0` with no output and no Telegram request. |
+| Missing `pane_id` on `done` or `blocked` | `telegram-notify` `internal/notify.Handle` | stderr error mentioning `pane_id`, exit `1`, no state query or network call. |
+| Malformed context JSON on `done` or `blocked` | `telegram-notify` `internal/herdr.ParseContext` | stderr parse error, exit `1`, no state query or network call. |
+| `done` or `blocked` event skipped (live status differs, changed, superseded, or agent not found) | `telegram-notify` `internal/notify.Handle` | exit `0` with no output and no Telegram request. |
 | Herdr agent state query failure | `telegram-notify` `internal/herdrcli` | stderr error naming `herdr agent get`, exit `1`, no Telegram request. |
 | Telegram non-2xx response | `telegram-notify` `internal/telegram` | stderr error with HTTP status and capped response body, exit `1`. |
 | Telegram transport failure | `telegram-notify` `internal/telegram` | stderr error without the token-bearing URL, exit `1`. |

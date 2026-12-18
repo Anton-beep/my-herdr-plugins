@@ -10,8 +10,8 @@ Herdr injects these environment variables into the plugin event-hook command. Th
 |----------|------|----------|---------|----------|
 | `HERDR_PLUGIN_CONFIG_DIR` | String (filesystem path) | Yes | None | Directory containing `config.json`. An unset or empty value fails before reading any other input. |
 | `HERDR_PLUGIN_EVENT_JSON` | String (JSON object) | Yes | None | Herdr event payload. Missing, empty, or malformed JSON fails with exit status `1`. |
-| `HERDR_PLUGIN_CONTEXT_JSON` | String (JSON object) | Only for `done` events | None | Herdr UI context snapshot. Parsed only after the event status matches `done`; otherwise ignored, including malformed values. Missing or malformed JSON on a `done` event fails with exit status `1`. |
-| `HERDR_BIN_PATH` | String (filesystem path) | No | `herdr` | Herdr executable used on `done` events to run `herdr agent get <pane_id>`. Herdr injects it into runtime commands; the plugin falls back to `herdr` on `PATH` when unset or empty. |
+| `HERDR_PLUGIN_CONTEXT_JSON` | String (JSON object) | Only for `done` or `blocked` events | None | Herdr UI context snapshot. Parsed only after the event status matches `done` or `blocked`; otherwise ignored, including malformed values. Missing or malformed JSON on an accepted event fails with exit status `1`. |
+| `HERDR_BIN_PATH` | String (filesystem path) | No | `herdr` | Herdr executable used on `done` or `blocked` events to run `herdr agent get <pane_id>`. Herdr injects it into runtime commands; the plugin falls back to `herdr` on `PATH` when unset or empty. |
 
 The config file path is `<HERDR_PLUGIN_CONFIG_DIR>/config.json`.
 
@@ -43,9 +43,9 @@ The plugin loads this file on every invocation, so changes take effect without r
 |-------|-----------|-----|
 | `event` | String | Parsed; not evaluated for notification gating. |
 | `data.type` | String | Parsed; not evaluated for notification gating. |
-| `data.pane_id` | String | Required for `done` events; passed to `herdr agent get <pane_id>` for the initial and delayed state checks. Not used in the message. |
+| `data.pane_id` | String | Required for `done` or `blocked` events; passed to `herdr agent get <pane_id>` for the initial and delayed state checks. Not used in the message. |
 | `data.workspace_id` | String | Parsed; not used in the message. |
-| `data.agent_status` | String | Compared case-insensitively after trimming whitespace against `done`. Only `done` triggers a notification. |
+| `data.agent_status` | String | Compared case-insensitively after trimming whitespace against `done` and `blocked`. Only `done` and `blocked` trigger a notification. |
 | `data.agent` | String | Second fallback for the agent label in the message. |
 | `data.display_agent` | String | First fallback for the agent label in the message. |
 | `data.title` | String | Parsed; not used in the message. |
@@ -69,18 +69,18 @@ The plugin loads this file on every invocation, so changes take effect without r
 - Agent label: first non-empty trimmed value among `data.display_agent`, `data.agent`, `focused_pane_agent`, otherwise `Agent`.
 - Location parts: workspace is the first non-empty trimmed value among `workspace_label` and `workspace_id`; tab is the first non-empty trimmed value among `tab_label` and `tab_id`.
 - Non-empty location parts are joined with ` · `.
-- First line: `✅ <agent> finished`.
+- First line: `✅ <agent> finished` for `done`; `⚠️ <agent> blocked` for `blocked`.
 - Second line: the location, omitted entirely when both workspace and tab are absent.
 
 ## Notification timing
 
 | Property | Value |
 |----------|-------|
-| Trigger | `data.agent_status` is `done` (case-insensitive after trimming). |
-| Initial state read | `herdr agent get <data.pane_id>` via `HERDR_BIN_PATH`, capturing `agent_status` and `state_change_seq`. If the agent is not `done` or is not found, the hook exits `0` without waiting or sending. |
+| Trigger | `data.agent_status` is `done` or `blocked` (case-insensitive after trimming). |
+| Initial state read | `herdr agent get <data.pane_id>` via `HERDR_BIN_PATH`, capturing `agent_status` and `state_change_seq`. If the live `agent_status` does not match the event status (`done` or `blocked`) or the agent is not found, the hook exits `0` without waiting or sending. |
 | Delay | 5 minutes (`notify.DefaultDelay`). |
-| Final state read | `herdr agent get <data.pane_id>`. The notification is sent only if `agent_status` is still `done` and `state_change_seq` equals the initial value. |
-| Skipped outcomes | If the agent becomes seen/idle, changes state or completes again (`state_change_seq` differs), or is not found after the delay, the hook exits `0` without sending. |
+| Final state read | `herdr agent get <data.pane_id>`. The notification is sent only if `agent_status` still matches the event status and `state_change_seq` equals the initial value. |
+| Skipped outcomes | If the live status differs from the event status before or after the delay (for example a `blocked` agent is no longer blocked, or a `done` completion was seen), the agent changes state or repeats (`state_change_seq` differs), or the agent is not found, the hook exits `0` without sending. |
 | Retries | None. |
 
 ## Telegram Bot API request
@@ -105,9 +105,9 @@ Manifest path: `plugins/telegram-notify/herdr-plugin.toml`.
 |-------|-------|
 | `id` | `my-herdr-plugins.telegram-notify` |
 | `name` | `Telegram Notify` |
-| `version` | `0.2.0` |
+| `version` | `0.3.0` |
 | `min_herdr_version` | `0.9.5` |
-| `description` | `Notify Telegram when an agent finishes unseen work.` |
+| `description` | `Notify Telegram when an agent finishes unseen work or is blocked.` |
 | `platforms` | `["linux", "macos"]` |
 | `[[build]].command` | `["go", "build", "-trimpath", "-o", "bin/telegram-notify", "./cmd/telegram-notify"]` |
 | `[[events]].on` | `pane.agent_status_changed` |
@@ -134,7 +134,7 @@ Playbook tasks are tagged `telegram-notify`. Rendered output properties:
 
 | Condition | Exit status | Output |
 |-----------|-------------|--------|
-| Agent status is not `done` (with valid config and event) | `0` | No output; no context parse, Herdr agent query, wait, or network request. |
-| `done` event skipped (agent already seen or not done initially, not done after delay, `state_change_seq` changed, or agent not found) | `0` | No output; no Telegram request. |
+| Agent status is neither `done` nor `blocked` (with valid config and event) | `0` | No output; no context parse, Herdr agent query, wait, or network request. |
+| `done` or `blocked` event skipped (live status differs from event status before or after the delay, agent already seen, state or `state_change_seq` changed, or agent not found) | `0` | No output; no Telegram request. |
 | Notification sent successfully | `0` | No output. |
-| Missing `HERDR_PLUGIN_CONFIG_DIR`, missing or malformed `config.json`, empty credential, malformed event JSON, missing `pane_id` on a `done` event, malformed context JSON on a `done` event, failed `herdr agent get` query, or Telegram send failure | `1` | Single error line on stderr prefixed `telegram-notify: `. Credential values and token-bearing URLs are excluded. |
+| Missing `HERDR_PLUGIN_CONFIG_DIR`, missing or malformed `config.json`, empty credential, malformed event JSON, missing `pane_id` on a `done` or `blocked` event, malformed context JSON on a `done` or `blocked` event, failed `herdr agent get` query, or Telegram send failure | `1` | Single error line on stderr prefixed `telegram-notify: `. Credential values and token-bearing URLs are excluded. |
