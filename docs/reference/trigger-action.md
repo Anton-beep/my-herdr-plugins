@@ -1,6 +1,6 @@
 # Trigger Action Reference
 
-This reference lists the manifest, subcommands, environment variables, config keys, route matching, template fields, prompt files, HMAC webhook behavior, deduplication state, `spawn_agent` action, systemd unit, Ansible variables, and error behavior of the `trigger-action` plugin.
+This reference lists the manifest, subcommands, environment variables, config keys, route matching, template fields, prompt files, HMAC webhook behavior, deduplication state, runtime snapshot, TUI panel, `spawn_agent` action, engine and service lifecycle, systemd unit, Ansible variables, and error behavior of the `trigger-action` plugin.
 
 ## Plugin manifest
 
@@ -16,12 +16,16 @@ Manifest path: `plugins/trigger-action/herdr-plugin.toml`.
 | `platforms` | `["linux"]` |
 | `[[build]].command` | `["go", "build", "-trimpath", "-o", "bin/trigger-action", "./cmd/trigger-action"]` |
 | `[[startup]].command` | `["./bin/trigger-action", "ensure-service"]` |
+| `[[panes]].id` | `triggers` |
+| `[[panes]].title` | `Trigger Action` |
+| `[[panes]].placement` | `overlay` |
+| `[[panes]].command` | `["./bin/trigger-action", "panel"]` |
 
-The manifest declares one startup hook and no `[[events]]`, actions, or panes. The plugin targets Linux and only the default Herdr session.
+The manifest declares one startup hook, one `[[panes]]` entrypoint, and no `[[events]]` or `[[actions]]`. The plugin targets Linux and only the default Herdr session. The pane entrypoint opens the read-only TUI panel as a terminal pane; `overlay` is the default placement, and operators can override it with `herdr plugin pane open --plugin my-herdr-plugins.trigger-action --entrypoint triggers --placement split|tab|zoomed|popup|overlay` without changing Herdr core, configuration, or user keybindings.
 
 ## Subcommands and environment
 
-Binary entrypoint: `./bin/trigger-action <serve|ensure-service>`. A missing subcommand, unknown subcommand, or extra argument exits with status 1 and a usage error.
+Binary entrypoint: `./bin/trigger-action <serve|ensure-service|panel>`. A missing subcommand, unknown subcommand, or extra argument exits with status 1 and a usage error.
 
 ### `serve`
 
@@ -30,7 +34,7 @@ Loads config, prompts, and dedupe state once, runs the Grafana webhook server an
 | Variable | Required | Default | Behavior |
 |----------|----------|---------|----------|
 | `HERDR_PLUGIN_CONFIG_DIR` | Yes | None | Directory containing `config.json` and `prompts/`. |
-| `HERDR_PLUGIN_STATE_DIR` | Yes | None | Directory containing `grafana_dedupe.json`. |
+| `HERDR_PLUGIN_STATE_DIR` | Yes | None | Directory containing `grafana_dedupe.json` and `runtime_state.json`. |
 | `HERDR_SOCKET_PATH` | Yes | None | Unix socket path pinged by the watchdog and used by Herdr CLI commands through inherited environment. |
 | `HERDR_BIN_PATH` | No | `herdr` | Executable invoked for Herdr CLI calls. |
 
@@ -47,6 +51,16 @@ Startup hook subcommand. Validates the plugin environment, atomically writes the
 | `HERDR_SOCKET_PATH` | Yes | Captured in the launcher as `HERDR_SOCKET_PATH`. |
 
 The launcher is mode `0700`, shell-quotes each captured value, and contains exports for `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_STATE_DIR`, `HERDR_BIN_PATH`, and `HERDR_SOCKET_PATH`, followed by `exec <plugin root>/bin/trigger-action serve`. It deliberately does not export `HERDR_ENV`. `ensure-service` creates `HERDR_PLUGIN_STATE_DIR` with mode `0700` when it is missing before writing the launcher, and a directory creation failure is returned as an error. The `systemctl` restart command has a 15-second timeout, and failure output is included in the error capped at 4096 bytes.
+
+### `panel`
+
+Runs the read-only TUI panel against the runtime snapshot until quit or termination. Rejects extra arguments.
+
+| Variable | Required | Behavior |
+|----------|----------|----------|
+| `HERDR_PLUGIN_STATE_DIR` | Yes | Resolves the snapshot at `<state dir>/runtime_state.json`. |
+
+The `panel` subcommand does not require or query `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_BIN_PATH`, or `HERDR_SOCKET_PATH`. It does not read `config.json`, never writes state or mutates configuration, and adds no network listener. After validating `HERDR_PLUGIN_STATE_DIR`, it loads the snapshot at startup, polls every second and on `r`, runs the Bubble Tea program on the alternate screen with the detected color profile and dark-background preference, and restores the terminal on exit. It exits `0` on `q`/Ctrl+C or `SIGINT`/`SIGTERM`; an unexpected program error is wrapped with `panel: ` and exits `1`. Open the pane with `herdr plugin pane open --plugin my-herdr-plugins.trigger-action --entrypoint triggers`; add `--placement split|tab|zoomed|popup|overlay` to override the default `overlay` placement.
 
 ## Configuration file
 
@@ -137,6 +151,141 @@ Dedupe state is a JSON object at `$HERDR_PLUGIN_STATE_DIR/grafana_dedupe.json` m
 
 Keys are `<source>:<event id>`. Grafana keys are `grafana:<fingerprint>:<startsAt normalized to UTC RFC3339Nano>`. Route selection is not part of the key. Entries older than 7 days since their last occurrence are pruned when the state file is loaded and saved, and an expired entry encountered during a duplicate check is treated as absent and removed. Successful action execution records the key. A duplicate key is skipped, accepted with HTTP 200, and refreshes the entry timestamp and persists the state. Failed actions, unmatched alerts, and resolved alerts do not record or refresh entries. Persistence errors from dedupe checks or records return an error to the engine, which produces HTTP 500.
 
+## Runtime snapshot
+
+Path: `$HERDR_PLUGIN_STATE_DIR/runtime_state.json`, version `1`, mode `0600`. `trigger-action serve` is the only writer; it writes the full file atomically through a temporary file in the state directory followed by rename (`shared/atomicfile`). The panel reads the file and never writes or mutates it.
+
+The service constructs the snapshot store after config, prompt, router, and dedupe startup validation succeeds, writes the initial snapshot, and updates it on trigger activity, event outcomes, and every 5 seconds as a heartbeat. Shutdown closes the heartbeat goroutine without requiring a final write; the panel infers staleness from `heartbeat_at`. Snapshot write failures are logged (`write runtime snapshot: ...`), swallowed, and leave the in-memory snapshot authoritative for later retries; they never change webhook status codes, dedupe records, or action results.
+
+Top-level fields:
+
+| Field | Type | Semantics |
+|-------|------|-----------|
+| `version` | Integer | `1`. The panel rejects any other version with an error naming the got and expected (`1`) versions. |
+| `service_started_at` | RFC3339 timestamp (UTC) | Time the current service run started. |
+| `heartbeat_at` | RFC3339 timestamp (UTC) | Last heartbeat; the panel shows `running` while `now - heartbeat_at <= 15s` and `offline/stale` otherwise. |
+| `triggers` | Array | Active trigger objects: `id` (stable persistence id, `grafana`), `name` (`Grafana webhook`), `kind` (`webhook`), `endpoint` (`http://<listen_addr><webhook_path>`), `schedule` (string, empty for the Grafana webhook), `next_check` (RFC3339 timestamp or `null`, reserved for future scheduled triggers), and optional `last_triggered_at` (RFC3339 timestamp, omitted when the trigger has never fired). |
+| `routes` | Array | Validated active routes in evaluation order: `match` (string-to-string map; `{}` for catch-all), `action`, and `params` (JSON copied from active config exactly as configured; templates remain templates). Route order is significant and history route indices are zero-based. |
+| `recent_events` | Array | Up to the newest 20 event outcomes for the current service run, oldest-first in the file; the panel displays them newest-first. Each object has `at` (RFC3339 timestamp), `trigger_id`, `source`, `kind`, `event_id`, optional `route` (zero-based matched route index), optional `action`, `outcome`, and `error`. |
+
+Field semantics:
+
+- `outcome` is exactly `duplicate`, `unmatched`, `succeeded`, or `failed`. `duplicate` is a dedupe skip; `unmatched` means no route matched; route-selected events carry zero-based `route` and `action` with `succeeded` or `failed`; `failed` includes missing-action, preparation, execution, and dedupe-persistence errors. Failures before routing, such as a dedupe check failure, use `failed` with no `route` or `action`.
+- `route` and `action` are omitted unless the event reached a route-selected outcome; no speculative route or action record is written for events that do not reach an outcome. Events still prepared when an earlier execution fails in the same batch are not recorded because they did not reach an outcome.
+- `error` is always present, empty when there is no error, and otherwise a single-line valid UTF-8 message of at most 512 bytes (carriage returns and newlines are replaced with spaces and truncation happens on a UTF-8 boundary).
+- `event_id` is the normalized event's dedupe id; for Grafana firing alerts it is `<fingerprint>:<startsAt normalized to UTC RFC3339Nano>`.
+- `last_triggered_at` updates only when the trigger hands a non-empty event batch to the engine; resolved-only or ignored payloads produce no events and do not update it. Any non-empty firing batch updates it before engine processing, including duplicate or unmatched events.
+- On service startup, the previous snapshot is read best-effort. If it parses as JSON with version `1`, each current trigger inherits `last_triggered_at` from the previous snapshot with the same `id`; routes, recent events, `service_started_at`, and `heartbeat_at` are rebuilt fresh. A missing, corrupt, or unsupported-version previous snapshot logs `load previous runtime snapshot: ...` and starts fresh; it never fails startup.
+- The snapshot contains only non-secret active route `match` and `params` exactly as configured and bounded operational metadata. It never contains `grafana.hmac_secret`, signature headers, prompt source content, rendered prompt text, full event `fields`, or unbounded error output. Route params include `prompt_file` filenames, not prompt content.
+- `snapshot.ReadFile` returns a missing-file error wrapping `ErrNoSnapshot`, read and parse errors naming the path, and a version-mismatch error wrapping `ErrUnsupportedVersion` with the path and got/expected versions. The panel displays these errors and keeps polling.
+
+Example snapshot:
+
+```json
+{
+  "version": 1,
+  "service_started_at": "2026-12-17T12:00:00Z",
+  "heartbeat_at": "2026-12-17T12:34:59Z",
+  "triggers": [
+    {
+      "id": "grafana",
+      "name": "Grafana webhook",
+      "kind": "webhook",
+      "endpoint": "http://127.0.0.1:8787/webhooks/grafana",
+      "schedule": "",
+      "next_check": null,
+      "last_triggered_at": "2026-12-17T12:34:56Z"
+    }
+  ],
+  "routes": [
+    {
+      "match": {"labels.alertname": "High CPU usage"},
+      "action": "spawn_agent",
+      "params": {
+        "workspace": "infra",
+        "cwd": "/home/usr/projects/infra",
+        "agent_kind": "pi",
+        "prompt_file": "investigate-high-cpu.md"
+      }
+    },
+    {
+      "match": {},
+      "action": "spawn_agent",
+      "params": {
+        "workspace": "investigations",
+        "cwd": "/home/usr/projects/on-call",
+        "agent_kind": "pi",
+        "prompt_file": "investigate-generic.md"
+      }
+    }
+  ],
+  "recent_events": [
+    {
+      "at": "2026-12-17T12:34:57Z",
+      "trigger_id": "grafana",
+      "source": "grafana",
+      "kind": "alert.firing",
+      "event_id": "abc123:2026-12-17T12:34:00Z",
+      "route": 0,
+      "action": "spawn_agent",
+      "outcome": "succeeded",
+      "error": ""
+    }
+  ]
+}
+```
+
+## TUI panel
+
+The manifest pane entrypoint `triggers` runs `./bin/trigger-action panel` in a terminal pane. Open it with:
+
+```bash
+herdr plugin pane open --plugin my-herdr-plugins.trigger-action --entrypoint triggers
+```
+
+Default placement is `overlay`. Override it with `--placement split|tab|zoomed|popup|overlay`, for example `--placement split`. The panel requires only `HERDR_PLUGIN_STATE_DIR`, is read-only, exposes no mutating controls, never reads `config.json`, writes no state, and adds no listener or endpoint. It displays the config the running service loaded, so config or route edits (including `prompt_file` names) appear only after the service restarts; prompt content is never stored or displayed.
+
+The persistent header shows the panel title `Trigger Action`, a service state badge, heartbeat age, and the current local time. Service state is `● running` while `now - heartbeat_at <= 15s`, `○ offline/stale` when the heartbeat is older than 15 seconds, and `! snapshot error` when no valid snapshot is loaded or the latest load failed. A load error after a valid snapshot keeps the last valid data visible with a banner instead of replacing it. Colors are always accompanied by textual labels and symbols; no meaning depends on color alone.
+
+Three tabs show item counts in the tab bar (`1 Triggers`, `2 Routes`, `3 Events`); the active tab is marked with a leading `>` in addition to color. Each tab has a selectable list and a detail pane:
+
+- **Triggers:** List rows show name, kind, and last-fired relative time; the detail pane shows the name and id, id, kind, endpoint (`—` when empty), schedule and next-check information, last fired as a local timestamp plus relative age (or `never`), and the current service state. With no `schedule` and no `next_check`, the line reads `schedule: event-driven — no next check` (the Grafana webhook). A future scheduled trigger with both values shows `schedule: <value>` and `next check: <local timestamp> (in <relative>)`; a schedule without a next check shows `next check: unknown`; a `next_check` without a schedule shows `schedule: (none)` plus the next check.
+- **Routes:** List rows show the zero-based route number, match summary (`catch-all` for an empty match), and action; the detail pane shows the route number, each matching criterion sorted as `key=value` (`any firing alert (catch-all)` for an empty match), action, and params. `spawn_agent` params display as ordered `key=value` lines (`workspace`, `cwd`, `agent_kind`, optional `agent_name`, `prompt_file`) with unknown fields preserved; other actions display pretty-printed JSON; missing params display `(none)`.
+- **Events:** Newest first, bounded to the 20 newest outcomes from the current service run. List rows show local time, route number and action (or the outcome when no route was selected), outcome label, and a shortened event ID; the detail pane shows local timestamp, trigger id, source, kind, full event ID, route and action when present, outcome, and error text when present. Outcomes are labeled `✓ succeeded`, `✗ failed`, `↺ duplicate`, and `· unmatched`; duplicate and unmatched events have no route or action fields. Empty tabs show `no triggers`, `no routes`, or `no events yet`.
+
+Panes at least 100 columns wide show the list and detail side by side; narrower panes stack the detail below the list. Panes smaller than `50x10` show `pane too small: need at least 50x10 (have <width>x<height>)` instead of a broken layout. The panel polls the snapshot every second and reloads immediately on `r`.
+
+| Key | Action |
+|-----|--------|
+| `q`, `Ctrl+C` | Quit and restore the terminal. |
+| `tab`, `shift+tab` | Switch to the next or previous tab. |
+| `1`, `2`, `3` | Switch directly to Triggers, Routes, or Events. |
+| `up`/`down`, `j`/`k` | Move list selection. |
+| `home`/`end`, `g`/`G` | Jump to the first or last list item. |
+| `pgup`/`pgdown` | Scroll the detail pane. |
+| `r` | Reload the snapshot immediately. |
+| `?` | Toggle the help view listing all bindings. |
+| `esc` | Close help. |
+
+While help is open, `?` or `esc` closes it, and `q`/Ctrl+C and `r` still work. The panel has no mutating controls: it cannot trigger or cancel actions, edit config, clear state, or write files.
+
+Panel states:
+
+| Situation | Panel behavior |
+|-----------|----------------|
+| No valid snapshot loaded and the file is missing | Badge `! snapshot error`; `no runtime snapshot yet` frame with the snapshot path and a hint to start or restart the service; polling continues. |
+| No valid snapshot loaded and the file is corrupt or has an unsupported version | Badge `! snapshot error`; `snapshot error` frame with the path and sanitized error text (unsupported versions name got and expected `1`); polling continues. |
+| Load fails after a valid snapshot loaded | Last valid snapshot stays visible; persistent banner `snapshot error: <message> · last valid <age>` above the content; badge `! snapshot error`; polling continues; a later valid load updates data and clears the banner. |
+| Heartbeat older than 15 seconds | Badge `○ offline/stale` with the last heartbeat age; the last snapshot remains visible. |
+| Missing or empty section data | Empty list and detail show `no triggers`, `no routes`, or `no events yet`. |
+| Pane below `50x10` | `pane too small` hint with minimum and current size. |
+
+Snapshot load errors never exit the panel; it stays interactive and keeps polling. The panel exits on `q`/Ctrl+C, `SIGINT`/`SIGTERM`, or an unexpected terminal program error.
+
+### TUI dependency exception
+
+The root module records `charm.land/bubbletea/v2 v2.4.1`, `charm.land/lipgloss/v2 v2.1.1`, `charm.land/bubbles/v2 v2.2.2`, their transitive modules, and `github.com/charmbracelet/colorprofile` in `go.mod`/`go.sum`. Only `internal/panel` and the panel wiring in `cmd/trigger-action` import this stack; all other trigger-action packages and `shared/` import only the Go standard library plus repository packages. The three TUI modules use `charm.land/...` module paths, not redirecting `github.com/charmbracelet/...` paths. No cgo, nested `go.mod`/`go.sum`, or `vendor/` directory is added. [ADR-0009](../decisions/0009-observe-trigger-action-with-snapshot-and-tui-panel.md) records the approved exception.
+
 ## `spawn_agent` action
 
 `spawn_agent` is the only registered action and is configured in a route's `params`.
@@ -166,6 +315,8 @@ The client decodes each Herdr CLI success envelope `{ "id": ..., "result": ... }
 ## Engine and service lifecycle
 
 The engine serializes event handling with a single mutex, so dedupe checks and Herdr mutations cannot race. For each HTTP batch it parses all firing alerts first, then in the preparation phase checks each key in the dedupe store, routes each event, and calls `Prepare` for every selected action without executing any action. A key repeated within one batch is checked only once, so duplicate `fingerprint` and `startsAt` alerts in one webhook execute at most once. Preparation errors abort the batch before any action runs. Execution then proceeds in alert order and stops at the first error. Successful earlier alerts remain recorded in dedupe; the failed alert and later alerts are not recorded, so Grafana retries can process them. A failed action maps to HTTP 503 when the error wraps `herdr.ErrServerNotRunning`, otherwise HTTP 500.
+
+The service constructs the runtime snapshot store after config, prompt, router, and dedupe validation succeeds. `snapshot.Store.Handler` wraps the engine handler to set `last_triggered_at` for non-empty event batches and attach the trigger id; the engine's optional `Observer` receives duplicate, unmatched, succeeded, and failed outcomes with zero-based route and action attribution only for route-selected outcomes, feeding `recent_events`. A nil observer or a failing observer/snapshot write logs and is swallowed without changing engine return values, dedupe entries, or action results. See [Runtime snapshot](#runtime-snapshot) and [TUI panel](#tui-panel).
 
 While running, the watchdog sends a raw `{"id":"watchdog","method":"ping","params":{}}` request over the Unix socket at `HERDR_SOCKET_PATH` immediately and then every 5 seconds, with a 2-second timeout per attempt. A `pong` result resets the failure count. After 4 consecutive failures (about 20 seconds), the watchdog returns `herdr server unavailable`; the HTTP server shuts down gracefully and `serve` exits with status 0. `SIGTERM` and `SIGINT` also shut down gracefully and exit 0 after waiting up to 15 seconds for in-flight handlers and canceling remaining action contexts. A trigger listen error or unexpected watchdog error exits with status 1. Logs use stderr with `log.SetFlags(0)` and prefix `trigger-action: `; under systemd they go to journald.
 
@@ -236,3 +387,9 @@ The binary logs errors to stderr with the prefix `trigger-action: ` and no times
 | `ensure-service` missing any of `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_STATE_DIR`, `HERDR_PLUGIN_ROOT`, `HERDR_BIN_PATH`, `HERDR_SOCKET_PATH` | 1 | Error names the missing variable and no launcher is written. |
 | `ensure-service` launcher write failure or `systemctl --user restart herdr-trigger-action-plugin.service` failure/timeout | 1 | Error names the launcher path or unit; systemctl output is capped at 4096 bytes. |
 | `ensure-service` success | 0 | Launcher written and restart command succeeded. |
+| `panel` missing `HERDR_PLUGIN_STATE_DIR` or extra arguments | 1 | `panel: ...` error before the TUI starts. |
+| `panel` clean quit (`q`/Ctrl+C) or `SIGINT`/`SIGTERM` | 0 | Terminal restored. |
+| `panel` unexpected Bubble Tea program error | 1 | Error wrapped with `panel: `. |
+| `panel` missing, corrupt, or unsupported-version snapshot | None (panel keeps running) | Error frame or banner described in [TUI panel](#tui-panel); polling continues and the panel never exits on snapshot errors. |
+| `serve` previous runtime snapshot missing, corrupt, or unsupported version | None (service keeps running) | Warning logged (`load previous runtime snapshot: ...`); service starts fresh instead of failing. |
+| `serve` runtime snapshot write or observer callback failure | None (service keeps running) | Logged (`write runtime snapshot: ...`, `record trigger activity ...`, `observe event outcome: ...`) and swallowed; in-memory snapshot remains authoritative; webhook status codes, dedupe records, and action results are unchanged. |

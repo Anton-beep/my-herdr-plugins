@@ -1,6 +1,6 @@
 # Configure Trigger Action
 
-This guide shows you how to configure the `trigger-action` plugin so Grafana can deliver signed alert webhooks to a local systemd user service that spawns coding agents in Herdr. It covers storing the HMAC secret in Ansible Vault, creating prompt files, editing non-secret routes, running the Ansible playbook, configuring the Grafana contact point, and starting the service through Herdr.
+This guide shows you how to configure the `trigger-action` plugin so Grafana can deliver signed alert webhooks to a local systemd user service that spawns coding agents in Herdr. It covers storing the HMAC secret in Ansible Vault, creating prompt files, editing non-secret routes, running the Ansible playbook, configuring the Grafana contact point, starting the service through Herdr, and opening the read-only TUI panel.
 
 ## Prerequisites
 
@@ -85,8 +85,35 @@ This guide shows you how to configure the `trigger-action` plugin so Grafana can
 
    Log lines use the prefix `trigger-action: `. The service exits with status 0 when the default Herdr socket disappears or when it receives `SIGTERM`/`SIGINT`, and exits with status 1 on startup or runtime errors.
 
+9. Open the read-only TUI panel from Herdr:
+
+   ```bash
+   herdr plugin pane open --plugin my-herdr-plugins.trigger-action --entrypoint triggers
+   ```
+
+   The manifest entrypoint defaults to placement `overlay`. Override placement with `--placement split|tab|zoomed|popup|overlay`, for example:
+
+   ```bash
+   herdr plugin pane open --plugin my-herdr-plugins.trigger-action --entrypoint triggers --placement split
+   ```
+
+   The panel requires only `HERDR_PLUGIN_STATE_DIR`, which the Herdr plugin pane environment provides. It is read-only: it never reads `config.json`, triggers or cancels actions, edits config, or writes state. It adds no HTTP endpoint or listener and changes no Herdr configuration or keybindings.
+
+   - **Triggers** shows the active trigger (`Grafana webhook`), its endpoint and service state, optional `schedule`/`next_check` fields (`schedule: event-driven — no next check` for the current webhook), and when it last fired.
+   - **Routes** shows the active routes in evaluation order with their zero-based route numbers, match criteria, action, and params. The panel displays the config the running service loaded, so config or route edits appear only after the service restarts; prompt content is never stored or displayed.
+   - **Events** shows the newest 20 outcomes for the current service run, newest first, with route/action attribution and sanitized error text when present.
+
+   The panel polls the snapshot every second and reloads immediately on `r`. The header shows `● running` while the last heartbeat is at most 15 seconds old and `○ offline/stale` after that. Press `?` to list all keybindings and `esc` to close help.
+
+   Troubleshooting while using the panel:
+
+   - `no runtime snapshot yet`: `serve` has not written `$HERDR_PLUGIN_STATE_DIR/runtime_state.json` yet. Check the service log, fix any startup error, and start or restart the service; the panel keeps polling and clears the frame once a valid snapshot appears.
+   - `snapshot error`: the snapshot is missing, corrupt, has an unsupported version, or cannot be read. If a valid snapshot was already loaded, the panel keeps it visible under an error banner with a `last valid` age. Check the service log for `write runtime snapshot` errors and restart the service to rewrite the snapshot; a later valid load clears the banner.
+   - `offline/stale` badge: the service stopped or the default Herdr session ended. The last snapshot remains visible; check the service log and restart Herdr or run `systemctl --user restart herdr-trigger-action-plugin.service`.
+   - `pane too small`: resize the pane to at least `50x10`; panes 100 columns or wider show list and detail side by side, and narrower panes stack them.
+
 ## Safe verification of playbook changes
 
 Do not test playbook changes against your real Herdr configuration or real systemd user state. Use temporary config and state directories, a fake `herdr_bin` that prints a temporary config directory, a fake `trigger_action_systemctl_bin`, and a temporary unit destination. The playbook's `trigger_action_systemd_user_dir` and `trigger_action_systemctl_bin` variables override the unit destination and systemctl command, and `HOME`/`XDG_*` determine the state directory. Remove temporary directories after stopping the test service.
 
-See the [Trigger Action Reference](../reference/trigger-action.md) for the exact config keys, route matching, template fields, prompt resolution, HMAC behavior, status codes, dedupe state, spawn_agent parameters, and Ansible variables.
+See the [Trigger Action Reference](../reference/trigger-action.md) for the exact config keys, route matching, template fields, prompt resolution, HMAC behavior, status codes, dedupe state, runtime snapshot schema, TUI panel keybindings and failure states, spawn_agent parameters, and Ansible variables.
