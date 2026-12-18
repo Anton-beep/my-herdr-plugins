@@ -9,6 +9,9 @@ import (
 
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/config"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/herdr"
+	"github.com/Anton-beep/my-herdr-plugins/shared/agentorigin"
+	"github.com/Anton-beep/my-herdr-plugins/shared/agentoutput"
+	"github.com/Anton-beep/my-herdr-plugins/shared/telegram"
 )
 
 // DefaultDelay is how long a done or blocked notification is delayed before rechecking and sending.
@@ -24,12 +27,26 @@ type AgentStatusReader interface {
 	AgentState(ctx context.Context, paneID string) (herdr.AgentState, error)
 }
 
+// AgentOutputReader reads recent agent terminal output.
+type AgentOutputReader interface {
+	Read(ctx context.Context, paneID string, lines int) (string, error)
+}
+
+// AgentOriginStore looks up and consumes trigger origin records by pane ID.
+type AgentOriginStore interface {
+	Get(paneID string) (agentorigin.Origin, bool, error)
+	Delete(paneID string) error
+}
+
 // Handler delays done and blocked notifications and rechecks Herdr before sending.
 type Handler struct {
-	Sender Sender
-	Agents AgentStatusReader
-	Delay  time.Duration
-	Sleep  func(ctx context.Context, delay time.Duration) error
+	Sender  Sender
+	Agents  AgentStatusReader
+	Outputs AgentOutputReader
+	Origins AgentOriginStore
+	Delay   time.Duration
+	Sleep   func(ctx context.Context, delay time.Duration) error
+	Logf    func(format string, args ...any)
 }
 
 // Handle parses a Herdr event and sends a Telegram notification when the event
@@ -82,12 +99,48 @@ func (h *Handler) Handle(ctx context.Context, cfg config.Config, eventJSON, cont
 	if h.Sender == nil {
 		return false, errors.New("telegram sender is not configured")
 	}
+
+	isDone := herdr.IsDone(event.Data.AgentStatus)
 	message := herdr.FormatMessage(event, herdrContext)
-	if err := h.Sender.SendMessage(ctx, cfg.TelegramBotToken, cfg.TelegramChatID, message); err != nil {
-		return false, fmt.Errorf("send telegram message: %w", err)
+	hasOrigin := false
+	if h.Origins != nil {
+		origin, found, err := h.Origins.Get(paneID)
+		if err != nil {
+			h.logf("read agent origin for %s: %v", paneID, err)
+		} else if found {
+			hasOrigin = true
+			var output string
+			if isDone && h.Outputs != nil {
+				raw, err := h.Outputs.Read(ctx, paneID, agentoutput.DefaultLines)
+				if err != nil {
+					h.logf("read agent output for %s: %v", paneID, err)
+				} else {
+					output = strings.TrimSpace(raw)
+				}
+			}
+			message = enrichMessage(message, origin, output)
+		}
+	}
+
+	for _, chunk := range telegram.SplitMessage(message) {
+		if err := h.Sender.SendMessage(ctx, cfg.TelegramBotToken, cfg.TelegramChatID, chunk); err != nil {
+			return false, fmt.Errorf("send telegram message: %w", err)
+		}
+	}
+
+	if hasOrigin && isDone {
+		if err := h.Origins.Delete(paneID); err != nil {
+			h.logf("delete agent origin for %s: %v", paneID, err)
+		}
 	}
 
 	return true, nil
+}
+
+func (h *Handler) logf(format string, args ...any) {
+	if h.Logf != nil {
+		h.Logf(format, args...)
+	}
 }
 
 func (h *Handler) readAgentState(ctx context.Context, paneID string) (herdr.AgentState, error) {
