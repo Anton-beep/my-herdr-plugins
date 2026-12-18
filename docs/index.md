@@ -1,13 +1,14 @@
 # Herdr Plugins Documentation
 
-Herdr Plugins is a personal monorepo of Herdr plugins that are installed one at a time. Each plugin lives under `plugins/<name>/` with its own manifest, build command, source packages, tests, and README, all within the repository-root Go module. Shared helpers live under `shared/` and are imported directly without duplicated copies. The first plugin, `telegram-notify`, sends a Telegram message when a coding agent finishes unseen work. This documentation is for the repository owner and contributors who develop, configure, operate, or extend these plugins.
+Herdr Plugins is a personal monorepo of Herdr plugins that are installed one at a time. Each plugin lives under `plugins/<name>/` with its own manifest, build command, source packages, tests, and README, all within the repository-root Go module. Shared helpers live under `shared/` and are imported directly without duplicated copies. The `telegram-notify` plugin sends a Telegram message when a coding agent has finished unseen work and remained done for 5 minutes. The `trigger-action` plugin receives signed Grafana alert webhooks and spawns coding agents in configured Herdr workspaces with templated prompts. This documentation is for the repository owner and contributors who develop, configure, operate, or extend these plugins.
 
 ## Quick navigation
 
 | Section | What it covers |
 |---------|----------------|
+| [Plugins](plugins/index.md) | All plugin information: what each plugin does, how to install it in Herdr, and how to configure it with Ansible Vault variables and rendered config. |
 | [Tutorials](tutorials/index.md) | Learning-oriented walkthroughs for getting the project running locally. |
-| [How-to guides](how-to/index.md) | Task-oriented instructions for configuring credentials and adding plugins. |
+| [How-to guides](how-to/index.md) | Task-oriented instructions for adding plugins and other repository workflows. |
 | [Reference](reference/index.md) | Exact environment variables, configuration keys, defaults, and repository conventions. |
 | [Explanation](explanation/index.md) | Conceptual background on the domain model and the event-to-notification lifecycle. |
 | [Architecture](architecture/index.md) | arc42 architecture documentation and C4 context diagrams. |

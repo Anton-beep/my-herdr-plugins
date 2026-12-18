@@ -1,6 +1,6 @@
 # Trigger Action Engine
 
-This page explains how the `trigger-action` plugin turns an external trigger into a Herdr action, why the engine runs as a systemd user service tied to the default Herdr session, how operators observe its runtime state through the snapshot and TUI panel, and how new triggers, routers, and actions fit into the design. Terms are defined in the [Glossary](../glossary.md); exact config keys, status codes, and command behavior are in the [Trigger Action Reference](../reference/trigger-action.md), and setup steps are in [Configure Trigger Action](../how-to/configure-trigger-action.md).
+This page explains how the `trigger-action` plugin turns an external trigger into a Herdr action, why the engine runs as a systemd user service tied to the default Herdr session, how operators observe its runtime state through the snapshot and TUI panel, and how new triggers, routers, and actions fit into the design. Terms are defined in the [Glossary](../glossary.md); exact config keys, status codes, and command behavior are in the [Trigger Action Reference](../reference/trigger-action.md), and setup steps are in [Configure Trigger Action](../plugins/trigger-action.md).
 
 ## From external event to Herdr action
 

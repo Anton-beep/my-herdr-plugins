@@ -32,7 +32,7 @@ go test ./...
 go vet ./...
 ```
 
-Both commands should complete with no failures or diagnostics. The tests cover config loading, event parsing and message formatting, notification gating, Telegram HTTP errors, and the command entrypoint.
+Both commands should complete with no failures or diagnostics. The tests cover config loading, event parsing and message formatting, delayed notification gating, Herdr agent state parsing, Telegram HTTP errors, and the command entrypoint.
 
 ## Step 3: Build the plugin binary
 
@@ -70,7 +70,7 @@ ansible-playbook --syntax-check playbook.yml
 cd ..
 ```
 
-The syntax check should succeed. Rendering the real plugin configuration is a separate task covered in [Configure Telegram Notify Credentials](../how-to/configure-telegram-notify.md).
+The syntax check should succeed. Rendering the real plugin configuration is a separate task covered in [Telegram Notify](../plugins/telegram-notify.md#configure-with-ansible-vault).
 
 ## Step 6: Preview the documentation
 
@@ -84,6 +84,6 @@ Open <http://localhost:8000> in your browser and browse the sections. Press `Ctr
 
 ## Next steps
 
-- Follow [Configure Telegram Notify Credentials](../how-to/configure-telegram-notify.md) when you are ready to render real plugin credentials.
+- Follow [Telegram Notify](../plugins/telegram-notify.md#configure-with-ansible-vault) when you are ready to install the plugin and render real plugin credentials.
 - Use the [Local Development Runbook](../runbooks/local-development.md) for start, stop, reset, and verification commands.
 - Read the [Configuration Reference](../reference/configuration.md) for all environment variables and config keys.

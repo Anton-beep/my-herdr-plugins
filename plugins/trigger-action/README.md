@@ -13,7 +13,7 @@ The webhook engine runs in a systemd user service. Herdr's plugin startup hook w
 - The service owns `$HERDR_PLUGIN_STATE_DIR/runtime_state.json`, a version 1 snapshot written atomically with mode `0600` containing active triggers, ordered routes, and the newest 20 event outcomes, updated on trigger activity, event outcomes, and a 5-second heartbeat. The `panel` subcommand reads only that snapshot and requires only `HERDR_PLUGIN_STATE_DIR`.
 - Prompt files and non-secret route settings are deployed by Ansible; the prompt files remain Go templates rendered by the service at request time. The HMAC secret is stored only in Ansible Vault.
 
-See [Configure Trigger Action](../../docs/how-to/configure-trigger-action.md) for step-by-step setup, the [TUI panel](#tui-panel) section below for panel use, and [Trigger Action Reference](../../docs/reference/trigger-action.md) for the complete technical reference.
+See [Configure Trigger Action](../../docs/plugins/trigger-action.md) for step-by-step setup, the [TUI panel](#tui-panel) section below for panel use, and [Trigger Action Reference](../../docs/reference/trigger-action.md) for the complete technical reference.
 
 ## Install, build, and setup
 

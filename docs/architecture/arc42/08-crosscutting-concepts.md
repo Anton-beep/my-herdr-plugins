@@ -21,9 +21,10 @@
 
 - `cmd/telegram-notify/main.go` sets the log prefix to `telegram-notify: ` and exits `1` on any error returned by `run()`.
 - `cmd/trigger-action/main.go` sets `log.SetFlags(0)` and the prefix `trigger-action: `, logs `serve`, `ensure-service`, and `panel` errors to stderr, and exits `1` when `run()` returns an error. Under systemd, stderr goes to journald. The panel exits `0` on `q`/Ctrl+C and on `SIGINT`/`SIGTERM` after Bubble Tea restores the terminal.
-- Errors are written once to stderr; there is no structured logging, metrics, or successful-run output. Herdr captures hook stderr and exit status in its plugin command log, while systemd captures trigger-action service logs in journald.
+- Errors are written once to stderr; there is no structured logging, metrics, or successful-run output. Herdr captures hook stderr and exit status in its plugin command log, where a `done` hook's entry appears after the 5-minute delay completes; systemd captures trigger-action service logs in journald.
 - Non-`done` Telegram events are a normal successful outcome: exit `0` with no output and no network request. Context JSON is parsed lazily only for `done` events, so irrelevant events tolerate missing or malformed context.
-- Errors wrap their cause and identify the operation (config load, event parse, context parse, or Telegram send) without leaking secrets.
+- `done` events that are already seen, change state or `state_change_seq`, or whose agent disappears before the final check also exit `0` silently without sending.
+- Errors wrap their cause and identify the operation (config load, event/context parse, Herdr agent state read, or Telegram send) without leaking secrets.
 - Trigger-action startup errors are fatal before the HTTP server starts: missing environment variables, invalid config, unknown actions, invalid route params, missing or malformed prompt files, listen failures, and corrupt dedupe state all return an error and exit `1`.
 - `ensure-service` validates all five required hook environment variables before writing the launcher, atomically replaces the launcher, and returns an error naming the launcher path or unit if writing or `systemctl --user restart` fails. `systemctl` failure output is capped at 4096 bytes.
 - Trigger-action HTTP errors map to explicit statuses: `404` wrong path, `405` wrong method with `Allow: POST`, `413` body over 1 MiB, `401` authentication failure, `400` malformed JSON or invalid firing alert, `503` when a Herdr call wraps `ErrServerNotRunning`, and `500` for other action, engine, or dedupe persistence failures.
@@ -34,7 +35,8 @@
 
 ## Configuration
 
-- `telegram-notify` receives runtime input exclusively through environment variables injected by Herdr: `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_EVENT_JSON`, and `HERDR_PLUGIN_CONTEXT_JSON`. It supports no command-line flags and rereads `config.json` on every event so changes take effect without restarting Herdr.
+- `telegram-notify` receives runtime input exclusively through environment variables injected by Herdr: `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_EVENT_JSON`, `HERDR_PLUGIN_CONTEXT_JSON`, and `HERDR_BIN_PATH`. It supports no command-line flags and rereads `config.json` on every event so changes take effect without restarting Herdr.
+- `HERDR_BIN_PATH` selects the Herdr executable for `herdr agent get` state checks; it falls back to `herdr` on `PATH` when unset. The notification delay is a fixed 5-minute constant (`notify.DefaultDelay`).
 - Telegram credential strings are trimmed and required to be non-empty. `telegram_chat_id` remains a string so negative group IDs work.
 - Both config loaders use `shared/configfile`: `telegram-notify` decodes with `Decode`, while `trigger-action` uses `DecodeStrict` to reject unknown fields and trailing JSON; errors name the config path and never echo credential or HMAC secret values.
 - `trigger-action ensure-service` reads `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_STATE_DIR`, `HERDR_PLUGIN_ROOT`, `HERDR_BIN_PATH`, and `HERDR_SOCKET_PATH` from the Herdr startup hook, creates `HERDR_PLUGIN_STATE_DIR` with mode `0700` when missing, and writes the captured variables into the launcher, except `HERDR_PLUGIN_ROOT`, which only locates the binary to exec.
@@ -50,6 +52,7 @@
 ## Network behavior and reliability
 
 - Telegram requests use `POST <base>/bot<token>/sendMessage` with a 10-second HTTP timeout. Request bodies set `disable_web_page_preview: true`. Delivery is best-effort: there are no retries, queues, or durable state, so a failed request is reported to Herdr's plugin log and not replayed.
+- On `done` events, the hook process sleeps 5 minutes, then issues a second `herdr agent get` query and sends only if `agent_status` is still `done` with the same `state_change_seq`. The wait is a single Herdr-managed plugin command process, not a detached daemon, queue, or durable timer; if Herdr stops during the wait, the pending notification is lost.
 - Both HTTP clients and servers close response bodies; Telegram non-2xx bodies are read through a 4096-byte limit. The trigger-action HTTP server sets a 5-second read-header timeout, a 2-minute write timeout, and drains in-flight handlers for up to 15 seconds during shutdown.
 - The engine serializes event handling under one mutex. For each webhook batch it parses all firing alerts first, then prepares every dedupe-checked and routed alert before executing any action, then executes sequentially in alert order and stops at the first failure. Earlier successful alerts remain recorded in dedupe; failed and later alerts are not.
 - Each action is bounded to 90 seconds on a context derived from the service's detached action base context rather than the HTTP request context, so a client disconnect does not abort an in-flight Herdr mutation. Shutdown cancels remaining action contexts after the HTTP drain window.
@@ -61,7 +64,7 @@
 
 ## Portability
 
-- The `telegram-notify` manifest declares `linux` and `macos`; Windows is not supported in the first manifest. Its own code and `shared/configfile` use standard library packages only (`encoding/json`, `net/http`, `os`, `path/filepath`, `strings`, `time`) with no shell or platform-specific calls.
+- The `telegram-notify` manifest declares `linux` and `macos`; Windows is not supported in the first manifest. Its implementation and `shared/configfile` use standard-library packages only (`bytes`, `context`, `encoding/json`, `errors`, `fmt`, `io`, `net/http`, `net/url`, `os`, `os/exec`, `path/filepath`, `strings`, `time`). Runtime behavior depends on environment variables, the local config file, and the Herdr CLI (`HERDR_BIN_PATH` with fallback `herdr`) for `done` state checks; commands execute as argv directly without a shell, so behavior is consistent on Linux and macOS.
 - The `trigger-action` manifest declares `linux` only. It depends on `systemd --user`, Unix sockets, and Linux-style desktop session paths, and targets only the default Herdr session; macOS/launchd and Windows are out of scope.
 - `telegram-notify`, `shared/`, and the trigger-action core packages use only the Go standard library plus repository packages inside the single repository-root module; plugins import shared packages directly. Only `internal/panel` and the panel wiring in `cmd/trigger-action` import the approved pure-Go TUI stack (`charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, `charm.land/bubbles/v2`, and `github.com/charmbracelet/colorprofile`), with no cgo, nested module, or vendored copy, so the Linux-only manifest platform declaration is unchanged. Trigger-action also uses `os/exec` to invoke the Herdr CLI and `systemctl`, `net` Unix sockets for the watchdog, and filesystem permissions (`0700`/`0600`) for config, prompts, launcher, state, and the runtime snapshot.
 

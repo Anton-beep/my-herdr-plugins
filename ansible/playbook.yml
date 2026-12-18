@@ -4,7 +4,6 @@
   connection: local
   gather_facts: false
   vars:
-    herdr_bin: herdr
     trigger_action_plugin_id: my-herdr-plugins.trigger-action
     trigger_action_systemctl_bin: systemctl
     trigger_action_systemd_user_dir: "{{ (lookup('env', 'XDG_CONFIG_HOME') or (lookup('env', 'HOME') ~ '/.config')) }}/systemd/user"

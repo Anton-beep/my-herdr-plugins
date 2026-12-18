@@ -352,7 +352,7 @@ Run Ansible commands from `ansible/`, which uses `ansible/ansible.cfg` with `inv
 | `trigger_action_hmac_timestamp_header` | `ansible/group_vars/all/config.yml` | Default empty string | Rendered into `grafana.timestamp_header`. |
 | `trigger_action_hmac_timestamp_max_skew_seconds` | `ansible/group_vars/all/config.yml` | Default `300` | Coerced to integer and rendered into `grafana.timestamp_max_skew_seconds`. |
 | `trigger_action_routes` | `ansible/group_vars/all/config.yml` | Required; default contains one catch-all `spawn_agent` route | Must contain at least one route and is rendered into `routes`. The default route uses workspace `investigations`, cwd `{{ lookup('env', 'HOME') }}/investigations`, agent kind `pi`, and prompt file `investigate-generic.md`. |
-| `herdr_bin` | Playbook var | Default `herdr` | Invoked as `{{ herdr_bin }} plugin config-dir my-herdr-plugins.trigger-action` to locate the config directory. |
+| `herdr_bin` | `ansible/group_vars/all/vars.yml` (plaintext) | Default `herdr` | Invoked as `{{ herdr_bin }} plugin config-dir my-herdr-plugins.trigger-action` to locate the config directory; override with `-e herdr_bin=...` for temporary test executables. |
 | `trigger_action_plugin_id` | Playbook var | `my-herdr-plugins.trigger-action` | Plugin id used in config-dir lookup and state path. |
 | `trigger_action_systemctl_bin` | Playbook var | Default `systemctl` | Command used for `--user daemon-reload` when the unit changed. |
 | `trigger_action_systemd_user_dir` | Playbook var | `{{ (lookup('env', 'XDG_CONFIG_HOME') or (lookup('env', 'HOME') ~ '/.config')) }}/systemd/user` | Destination directory for the unit file; created with mode `0700`. |
@@ -364,6 +364,7 @@ Ansible files:
 
 | Path | Purpose |
 |------|---------|
+| `ansible/group_vars/all/vars.yml` | Non-secret shared variables such as `herdr_bin`. |
 | `ansible/group_vars/all/config.yml` | Non-secret trigger-action settings and default route. |
 | `ansible/group_vars/all/vault.yml` | Vault-encrypted `vault_grafana_webhook_hmac_secret`. |
 | `ansible/templates/trigger-action-config.json.j2` | Renders `config.json` with the vault secret and non-secret settings. |

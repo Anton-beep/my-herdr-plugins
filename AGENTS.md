@@ -23,6 +23,10 @@ This repository holds personal Herdr plugins. Each plugin is self-contained unde
 
 A new plugin needs a `herdr-plugin.toml` manifest with a build command, a `README.md`, and tests for its behavior. Keep its manifest, build command, packages, and README under `plugins/<name>/`; all Go packages belong to the repository-root module and import `shared/` directly.
 
+## Versioning
+
+Agents must bump the affected plugin's `version` whenever they change that plugin. For the versioning format and how to choose the bump, see [Versioning](docs/reference/conventions.md#versioning).
+
 ## Writing
 
 - Create a new line only when a new paragraph begins or a different kind of information is introduced. Do not insert new lines in the middle of a sentence.
@@ -35,6 +39,7 @@ This repository uses a **docs-as-code** documentation system built with [Zensica
 
 | Path | Purpose |
 |------|---------|
+| `docs/plugins/` | Plugin pages covering installation, Ansible Vault variables, and config rendering |
 | `docs/tutorials/` | Learning-oriented guides (Diátaxis: Tutorial) |
 | `docs/how-to/` | Task-oriented step-by-step guides (Diátaxis: How-to) |
 | `docs/reference/` | Accurate, complete technical reference (Diátaxis: Reference) |

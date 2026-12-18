@@ -87,7 +87,7 @@ The approved TUI stack is a deliberate exception to the standard-library-only ru
 - Approved design: `docs/superpowers/specs/2026-12-17-trigger-action-panel-design.md`
 - [Trigger Action Reference](../reference/trigger-action.md)
 - [Trigger Action Engine](../explanation/trigger-action-engine.md)
-- [Configure Trigger Action](../how-to/configure-trigger-action.md)
+- [Configure Trigger Action](../plugins/trigger-action.md)
 - [ADR-0003: Use Go standard library and per-plugin modules](0003-use-go-standard-library-and-per-plugin-modules.md)
 - [ADR-0006: Supervise trigger-action with a systemd user service](0006-supervise-trigger-action-with-systemd-user-service.md)
 - [ADR-0008: Use one root Go module for plugins and shared helpers](0008-use-one-root-go-module.md)

@@ -2,9 +2,19 @@ package herdr
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
+
+// ErrAgentNotFound reports that Herdr no longer knows the requested pane target.
+var ErrAgentNotFound = errors.New("agent not found")
+
+// AgentState is Herdr's live state for one agent pane.
+type AgentState struct {
+	Status         string
+	StateChangeSeq uint64
+}
 
 // Event is a Herdr plugin event payload.
 type Event struct {
@@ -54,7 +64,12 @@ func ParseContext(raw string) (Context, error) {
 
 // ShouldNotify reports whether the event represents an agent finishing.
 func ShouldNotify(event Event) bool {
-	return strings.EqualFold(strings.TrimSpace(event.Data.AgentStatus), "done")
+	return IsDone(event.Data.AgentStatus)
+}
+
+// IsDone reports whether an agent status means finished and not yet seen.
+func IsDone(status string) bool {
+	return strings.EqualFold(strings.TrimSpace(status), "done")
 }
 
 // FormatMessage renders the completion notification for Telegram.

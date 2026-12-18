@@ -35,6 +35,13 @@ This reference records the coding, packaging, secrets, and documentation convent
 - Plugins are independently installable and keep separate manifests, ids, config/state directories, versions, and enable/disable controls; they share Go packages directly from the root module's `shared/` directory.
 - Installation, linking, and changes to the user's Herdr configuration are manual steps and happen only when explicitly requested.
 
+## Versioning
+
+- Plugins use Semantic Versioning (SemVer 2.0.0) with the format `MAJOR.MINOR.PATCH` (<https://semver.org/>).
+- The source of truth is the manifest `version` field in `plugins/<name>/herdr-plugin.toml`. Every change to a plugin's code, manifest, or behavior bumps that version.
+- New plugins start at `0.1.0`. While the version is below `1.0.0`, bump `MINOR` for features or behavior changes and `PATCH` for fixes. Reserve `MAJOR` increments for incompatible changes after `1.0.0`, and move to `1.0.0` when the plugin's behavior and config contract are considered stable.
+- Documentation that quotes a plugin's version (for example `docs/plugins/<plugin>.md` and `docs/reference/configuration.md`) is updated in the same change as the manifest version bump.
+
 ## Secrets and Ansible conventions
 
 - Credentials exist only as Ansible Vault-encrypted values in `ansible/group_vars/all/vault.yml`, edited with `ansible-vault edit`.
@@ -46,7 +53,7 @@ This reference records the coding, packaging, secrets, and documentation convent
 ## Documentation conventions
 
 - Documentation is docs-as-code: Markdown files live in `docs/`, are versioned with the code, and change in the same commit as related code changes.
-- Every page belongs to exactly one Diátaxis type: Tutorial (`docs/tutorials/`), How-to (`docs/how-to/`), Reference (`docs/reference/`), or Explanation (`docs/explanation/`).
+- Every page belongs to exactly one Diátaxis type: Tutorial (`docs/tutorials/`), How-to (`docs/how-to/`), Reference (`docs/reference/`), or Explanation (`docs/explanation/`). Plugin-specific installation and Ansible Vault configuration guides live together under `docs/plugins/`.
 - Architecture documentation follows arc42 with one file per numbered section under `docs/architecture/arc42/`.
 - Architecture decisions follow the MADR template and live under `docs/decisions/` with sequential `XXXX-kebab-case-title.md` filenames. Accepted ADRs are immutable; a superseding decision gets a new ADR and updates the old status.
 - Diagrams are Mermaid fenced blocks inside Markdown; binary diagram images are not committed.

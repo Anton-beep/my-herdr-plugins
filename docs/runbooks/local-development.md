@@ -89,4 +89,4 @@ Expected results:
 
 ## Safe Ansible verification
 
-Never run the playbook against the real Herdr config directory for testing. Use a temporary config directory and a fake `herdr_bin` as shown in [Configure Telegram Notify Credentials](../how-to/configure-telegram-notify.md#safe-verification-of-playbook-changes).
+Never run the playbook against the real Herdr config directory for testing. Use temporary config directories and a fake `herdr_bin`.

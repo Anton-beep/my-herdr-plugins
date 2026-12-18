@@ -8,7 +8,7 @@ flowchart TD
     BotAPI["Telegram Bot API"]
     Grafana["Grafana"]
     Systemd["systemd --user"]
-    Ansible["ansible/<br/>playbook.yml, templates, Vault vars, prompts"]
+    Ansible["ansible/<br/>playbook.yml, vars, templates, Vault vars, prompts"]
     Docs["docs/ + mkdocs.yml<br/>Zensical documentation"]
 
     subgraph SharedModule["shared/ packages (root Go module)"]
@@ -20,9 +20,10 @@ flowchart TD
     subgraph TelegramPlugin["plugins/telegram-notify"]
         TelegramEntry["cmd/telegram-notify<br/>main.go"]
         TelegramConfig["internal/config<br/>Config, Load"]
-        TelegramNotify["internal/notify<br/>Sender, Handle"]
-        TelegramHerdr["internal/herdr<br/>Event, Context, ParseEvent, ParseContext, ShouldNotify, FormatMessage"]
+        TelegramNotify["internal/notify<br/>Handler, Handle, DefaultDelay"]
+        TelegramHerdr["internal/herdr<br/>Event, Context, AgentState, ErrAgentNotFound, ParseEvent, ParseContext, ShouldNotify, IsDone, FormatMessage"]
         TelegramClient["internal/telegram<br/>Client, SendMessage"]
+        TelegramCLI["internal/herdrcli<br/>Client, AgentState"]
         TelegramEntries["herdr-plugin.toml"]
     end
 
@@ -50,8 +51,12 @@ flowchart TD
     HerdrRuntime -->|pane.agent_status_changed event hook| TelegramEntry
     TelegramEntry --> TelegramConfig
     TelegramEntry --> TelegramNotify
+    TelegramEntry --> TelegramClient
+    TelegramEntry --> TelegramCLI
     TelegramNotify --> TelegramHerdr
     TelegramNotify -->|Sender interface| TelegramClient
+    TelegramNotify -->|AgentStatusReader interface| TelegramCLI
+    TelegramCLI -->|herdr agent get pane_id| HerdrRuntime
     TelegramClient -->|HTTPS POST sendMessage| BotAPI
 
     HerdrRuntime -->|startup hook ensure-service| TriggerEntry
@@ -112,10 +117,11 @@ flowchart TD
 
 | Building block | Location | Responsibility | Key interfaces |
 |----------------|----------|----------------|----------------|
-| Plugin entrypoint | `plugins/telegram-notify/cmd/telegram-notify/main.go` | Reads `HERDR_PLUGIN_CONFIG_DIR`, load config, invokes the notification handler, logs errors with prefix `telegram-notify: `, exits `0` or `1`. | `run() error`; process exit status. |
+| Plugin entrypoint | `plugins/telegram-notify/cmd/telegram-notify/main.go` | Reads `HERDR_PLUGIN_CONFIG_DIR`, load config, wires the handler with Telegram sender, Herdr CLI state reader, and 5-minute delay, logs errors with prefix `telegram-notify: `, exits `0` or `1`. | `run() error`; process exit status. |
 | Config loader | `plugins/telegram-notify/internal/config/config.go` | Reads and decodes `config.json` through `shared/configfile`, trims whitespace from credentials, rejects empty values without echoing secrets. | `Config{TelegramBotToken, TelegramChatID}`, `Load(path) (Config, error)`. |
-| Herdr payload adapter | `plugins/telegram-notify/internal/herdr/herdr.go` | Decodes event and context JSON, evaluates the `done` status gate, formats the notification message with agent and location fallbacks. | `Event`, `EventData`, `Context`, `ParseEvent`, `ParseContext`, `ShouldNotify`, `FormatMessage`. |
-| Notification handler | `plugins/telegram-notify/internal/notify/notify.go` | Orchestrates parsing, status gating, lazy context parsing, message formatting, and sender invocation. | `Sender` interface (`SendMessage`), `Handle(ctx, cfg, eventJSON, contextJSON, sender) (bool, error)`. |
+| Herdr payload adapter | `plugins/telegram-notify/internal/herdr/herdr.go` | Decodes event and context JSON, evaluates the `done` status gate, models live agent state and the `agent_not_found` error, formats the notification message with agent and location fallbacks. | `Event`, `EventData`, `Context`, `AgentState`, `ErrAgentNotFound`, `ParseEvent`, `ParseContext`, `ShouldNotify`, `IsDone`, `FormatMessage`. |
+| Herdr CLI state reader | `plugins/telegram-notify/internal/herdrcli/client.go` | Resolves `HERDR_BIN_PATH` (fallback `herdr`), runs `herdr agent get <pane_id>`, parses `agent_status` and `state_change_seq`, and maps `agent_not_found` to the domain error. | `Client{Bin}`, `NewClient()`, `AgentState(ctx, paneID) (herdr.AgentState, error)`. |
+| Notification handler | `plugins/telegram-notify/internal/notify/notify.go` | Orchestrates event gating, lazy context parsing, initial state read, 5-minute wait, final state read with `state_change_seq` comparison, message formatting, and sender invocation. Skips seen/changed/missing agents silently. | `Sender`, `AgentStatusReader`, `Handler{Sender, Agents, Delay, Sleep}`, `DefaultDelay`, `Handle(ctx, cfg, eventJSON, contextJSON) (bool, error)`. |
 | Telegram client | `plugins/telegram-notify/internal/telegram/client.go` | Sends JSON `sendMessage` requests to the Telegram Bot API with a 10-second timeout, caps error bodies, and redacts token-bearing URLs from transport errors. | `Client{BaseURL, HTTPClient}`, `NewClient()`, `SendMessage(ctx, token, chatID, text) error`. |
 | Plugin manifest | `plugins/telegram-notify/herdr-plugin.toml` | Declares plugin identity, minimum Herdr version, platforms, build command, and `pane.agent_status_changed` event hook. | Herdr plugin manifest schema. |
 | Trigger-action entrypoint | `plugins/trigger-action/cmd/trigger-action/main.go` | Dispatches `serve`, `ensure-service`, and `panel`, requires the environment variables for each subcommand, wires config, prompt store, Herdr client, action registry, router, dedupe store, runtime snapshot store, engine with observer, Grafana trigger with activity wrapper, and watchdog, and maps shutdown and errors to exit status. | `run(args, getenv) error`; `serve`, `ensure-service`, and `panel` subcommands; `trigger-action: ` stderr prefix. |
@@ -135,14 +141,15 @@ flowchart TD
 | Shared JSON config helpers | `shared/configfile/configfile.go` | Reads config files and decodes JSON with permissive or strict validation while preserving plugin error wording. | `Read`, `Decode`, `DecodeStrict`. |
 | Shared atomic file writer | `shared/atomicfile/atomicfile.go` | Creates parent directories with mode `0700`, writes a temp file in the target directory with the requested mode, and atomically renames it; used for dedupe state, the service launcher, and the runtime snapshot. | `WriteFile`. |
 | Shared command helpers | `shared/executil/executil.go` | Builds `exec.Cmd` values with a bounded `WaitDelay` and caps retained command error output at 4096 bytes. | `CommandWaitDelay`, `CommandContext`, `CapOutput`. |
-| Ansible configuration layer | `ansible/` (`ansible.cfg`, `inventory.yml`, `playbook.yml`, `group_vars/all/config.yml`, `group_vars/all/vault.yml`, `templates/telegram-notify-config.json.j2`, `templates/trigger-action-config.json.j2`, `templates/herdr-trigger-action-plugin.service.j2`, gitignored `prompts/`) | Encrypts and validates Telegram credentials and the Grafana HMAC secret, queries both plugin config directories through Herdr, renders `config.json` with mode `0600` in `0700` directories, copies prompt files into the runtime prompts directory with mode `0600`, renders the systemd user unit with mode `0644`, and reloads systemd user units only when the unit changed; never enables, starts, or restarts the service. | Playbook tags `telegram-notify` and `trigger-action`; docs/reference/trigger-action.md lists all vars. |
-| Documentation system | `docs/`, `docs/.nav.yml`, `mkdocs.yml`, `docs/requirements.txt` | Publishes docs-as-code content organized by Diátaxis, arc42, ADRs, and runbooks with Zensical. | Zensical build and serve commands; awesome-nav navigation files. |
+| Ansible configuration layer | `ansible/` (`ansible.cfg`, `inventory.yml`, `playbook.yml`, `group_vars/all/config.yml`, `group_vars/all/vars.yml`, `group_vars/all/vault.yml`, `templates/telegram-notify-config.json.j2`, `templates/trigger-action-config.json.j2`, `templates/herdr-trigger-action-plugin.service.j2`, gitignored `prompts/`) | Encrypts and validates Telegram credentials and the Grafana HMAC secret, queries both plugin config directories through Herdr, renders `config.json` with mode `0600` in `0700` directories, copies prompt files into the runtime prompts directory with mode `0600`, renders the systemd user unit with mode `0644`, and reloads systemd user units only when the unit changed; never enables, starts, or restarts the service. Vault variables hold secrets; plaintext variables such as `herdr_bin` live in `group_vars/all/vars.yml`. | Playbook tags `telegram-notify` and `trigger-action`; vault vars `vault_telegram_bot_token`, `vault_telegram_chat_id`, `vault_grafana_webhook_hmac_secret`; plaintext var `herdr_bin`; docs/reference/trigger-action.md lists all vars. |
+| Documentation system | `docs/`, `docs/.nav.yml`, `mkdocs.yml`, `docs/requirements.txt` | Publishes docs-as-code content organized by plugin pages, Diátaxis, arc42, ADRs, and runbooks with Zensical. | Zensical build and serve commands; awesome-nav navigation files. |
 
 ## Dependency rules
 
-- `internal/notify` depends on `internal/config` for the `Config` value type and on `internal/herdr` for payload models and formatting.
-- `internal/notify` depends on an abstract `Sender`, not on `internal/telegram`; `cmd/telegram-notify` wires the concrete `telegram.NewClient()` implementation.
-- `internal/config`, `internal/herdr`, and `internal/telegram` in `telegram-notify` do not import each other or `internal/notify`.
+- `internal/notify` depends on `internal/config` for the `Config` value type and on `internal/herdr` for payload models, status matching, and formatting.
+- `internal/notify` depends on abstract `Sender` and `AgentStatusReader` interfaces, not on `internal/telegram` or `internal/herdrcli`; `cmd/telegram-notify` wires `telegram.NewClient()` and `herdrcli.NewClient()`.
+- `internal/herdrcli` depends on `internal/herdr` for `AgentState` and `ErrAgentNotFound`.
+- `internal/config`, `internal/herdr`, `internal/herdrcli`, and `internal/telegram` in `telegram-notify` do not import each other or `internal/notify`.
 - `internal/engine` depends on `internal/event`, `internal/action`, `internal/router`, and `internal/dedupe`; its optional `Observer` interface lives in `internal/engine/observer.go`, and the engine does not import the Grafana trigger, concrete actions, Herdr CLI packages, snapshot store, or panel.
 - `internal/grafana` depends on `internal/config`, `internal/herdr` for `ErrServerNotRunning`, `internal/trigger`, `internal/event` through payload parsing, and `internal/snapshot` for the `Descriptor` return type; it does not import the engine, router, or actions.
 - `internal/snapshot` depends on `internal/config`, `internal/engine` for `Observer`/`Observation`/`Outcome`, `internal/event`, `internal/trigger`, and `shared/atomicfile`; it does not import the Grafana trigger, router, panel, actions, or Herdr client.

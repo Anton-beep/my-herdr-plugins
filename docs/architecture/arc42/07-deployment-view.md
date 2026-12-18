@@ -37,7 +37,7 @@ flowchart LR
     subgraph Workstation["Developer workstation"]
         Repo["Git repository checkout"]
         Build["Go build / tests"]
-        Ansible["Ansible playbook<br/>Vault vars + config.yml + prompts/"]
+        Ansible["Ansible playbook<br/>vars + Vault vars + config.yml + prompts/"]
         Docs["Zensical docs build/serve"]
         Repo --> Build
         Repo --> Ansible
@@ -84,7 +84,7 @@ flowchart LR
 
 ## Operational notes
 
-- `telegram-notify` has no service to start or stop. Herdr launches the binary per matching event, and each run reads `config.json` fresh, so credential rotation only requires editing the vault and re-running the playbook with no Herdr restart.
+- `telegram-notify` has no service to start or stop. Herdr launches the binary per matching event, and each run reads `config.json` fresh, so credential rotation only requires editing the vault and re-running the playbook with no Herdr restart. A `done` event keeps its event-hook process alive for the 5-minute delay before the final state check and notification.
 - `trigger-action` setup is manual and ordered: install/link the plugin in Herdr, create gitignored prompt files under `ansible/prompts/`, fill `vault_grafana_webhook_hmac_secret` with `ansible-vault edit`, edit non-secret variables in `ansible/group_vars/all/config.yml`, and run `ansible-playbook playbook.yml` from `ansible/`.
 - The playbook writes trigger-action `config.json`, copies prompt files, renders the `systemd --user` unit, and runs `systemctl --user daemon-reload` only when the unit template changed. It never enables, starts, or restarts the service.
 - Start or restart Herdr so the startup hook runs `./bin/trigger-action ensure-service`. The hook writes `$HERDR_PLUGIN_STATE_DIR/run-service.sh` and runs `systemctl --user restart herdr-trigger-action-plugin.service`. A manual service restart works only after a start hook has written the launcher.
@@ -101,4 +101,4 @@ flowchart LR
 - Ansible verification and local development must use temporary config/state/home directories, a fake `herdr_bin`, a fake `trigger_action_systemctl_bin`, and a temporary unit destination (`trigger_action_systemd_user_dir`), never the real `herdr` binary, real systemd user state, or the user's real config directory.
 
 !!! warning "TODO"
-    Publishing to GitHub, plugin release versioning, CI/CD automation, and rollback procedures are not defined yet. Add them here when a remote and release process exist.
+    Publishing to GitHub, CI/CD automation, and rollback procedures are not defined yet. Add them here when a remote and release process exist.

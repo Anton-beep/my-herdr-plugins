@@ -27,7 +27,7 @@ This glossary defines the shared ubiquitous language used across the repository'
 :   A documentation taxonomy with four distinct page types: Tutorial, How-to, Reference, and Explanation. Each page in this repository belongs to exactly one type. See [How-to guides](how-to/index.md), [Reference](reference/index.md), and [Explanation](explanation/index.md).
 
 `Done status`
-:   Herdr's `done` agent status, meaning the agent is idle and its completion has not been marked seen. A completion in the actively viewed tab becomes `idle`, so reacting only to `done` avoids notifying while the user is looking at the result. See the [Domain model](explanation/domain-model.md#events-statuses-and-the-meaning-of-done).
+:   Herdr's `done` agent status, meaning the agent is idle and its completion has not been marked seen. A completion in the actively viewed tab becomes `idle`, so reacting only to `done` avoids notifying while the user is looking at the result. `telegram-notify` waits 5 minutes and notifies only if `done` persists with the same `state_change_seq`. See the [Domain model](explanation/domain-model.md#events-statuses-and-the-meaning-of-done).
 
 `Event hook`
 :   A command declared in a plugin manifest and run by Herdr for a specific event. The `telegram-notify` manifest hooks `pane.agent_status_changed` and runs `./bin/telegram-notify`. See [Runtime view](architecture/arc42/06-runtime-view.md).
@@ -42,7 +42,7 @@ This glossary defines the shared ubiquitous language used across the repository'
 :   The `herdr-plugin.toml` file that declares a plugin's identity, version, minimum Herdr version, supported platforms, build command, event hooks, startup hooks, and panes. See [Configuration reference](reference/configuration.md) and [Trigger Action Reference](reference/trigger-action.md).
 
 `Prompt file`
-:   A Go `text/template` file containing the prompt submitted to a spawned agent. Source files live gitignored in `ansible/prompts/`, Ansible copies them to `$HERDR_PLUGIN_CONFIG_DIR/prompts/` with mode `0600`, and routes reference them by relative filename in `prompt_file`. See [Configure Trigger Action](how-to/configure-trigger-action.md) and [Trigger Action Reference](reference/trigger-action.md).
+:   A Go `text/template` file containing the prompt submitted to a spawned agent. Source files live gitignored in `ansible/prompts/`, Ansible copies them to `$HERDR_PLUGIN_CONFIG_DIR/prompts/` with mode `0600`, and routes reference them by relative filename in `prompt_file`. See [Configure Trigger Action](plugins/trigger-action.md) and [Trigger Action Reference](reference/trigger-action.md).
 
 `Route`
 :   An ordered trigger-action rule with `match`, `action`, and `params` that maps an event to one action; routes are evaluated in list order, the first match wins, and an omitted or empty `match` is a catch-all. See [Trigger Action Engine](explanation/trigger-action-engine.md) and [Trigger Action Reference](reference/trigger-action.md).
@@ -53,6 +53,9 @@ This glossary defines the shared ubiquitous language used across the repository'
 `Shared module`
 :   The shared packages under `shared/` inside the repository's single root Go module `github.com/Anton-beep/my-herdr-plugins`: `configfile`, `atomicfile`, and `executil`. Herdr retains the repository root in its managed plugin checkout, so plugin builds import these packages directly without vendored copies. See [ADR-0008](decisions/0008-use-one-root-go-module.md) and [Conventions](reference/conventions.md).
 
+`State change sequence`
+:   Herdr's `state_change_seq` value for an agent pane, which changes when the agent's status changes. `telegram-notify` captures it on the `done` event and compares it after the 5-minute delay so a newer completion does not trigger an early notification. See [Request lifecycle](explanation/request-lifecycle.md).
+
 `Telegram Bot API`
 :   The external HTTPS service used by the plugin's `sendMessage` endpoint to deliver notifications to a Telegram chat. See [Domain model](explanation/domain-model.md).
 
@@ -60,10 +63,10 @@ This glossary defines the shared ubiquitous language used across the repository'
 :   A long-running event source implementing `Name` and `Run` that emits normalized `Event` batches to the trigger-action engine. The Grafana webhook server is the first trigger. See [Trigger Action Engine](explanation/trigger-action-engine.md) and [Trigger Action Reference](reference/trigger-action.md).
 
 `Trigger TUI panel`
-:   Read-only Bubble Tea terminal UI opened from the Herdr plugin pane entrypoint `triggers` via `./bin/trigger-action panel`, which requires only `HERDR_PLUGIN_STATE_DIR`. It polls the runtime snapshot every second and on `r`, renders `Triggers`, `Routes`, and `Events` tabs with a persistent service-state header, and exposes no mutating controls: it only displays the snapshot and never triggers actions, edits config, or writes state. See [Trigger Action Reference](reference/trigger-action.md), [Configure Trigger Action](how-to/configure-trigger-action.md), and [ADR-0009](decisions/0009-observe-trigger-action-with-snapshot-and-tui-panel.md).
+:   Read-only Bubble Tea terminal UI opened from the Herdr plugin pane entrypoint `triggers` via `./bin/trigger-action panel`, which requires only `HERDR_PLUGIN_STATE_DIR`. It polls the runtime snapshot every second and on `r`, renders `Triggers`, `Routes`, and `Events` tabs with a persistent service-state header, and exposes no mutating controls: it only displays the snapshot and never triggers actions, edits config, or writes state. See [Trigger Action Reference](reference/trigger-action.md), [Configure Trigger Action](plugins/trigger-action.md), and [ADR-0009](decisions/0009-observe-trigger-action-with-snapshot-and-tui-panel.md).
 
 `Trigger-action engine`
-:   The long-lived `serve` process of the `trigger-action` plugin that verifies webhooks, deduplicates firing alerts, routes events, and executes actions in Herdr. It runs in the `herdr-trigger-action-plugin.service` systemd user service started by the Herdr startup hook and exits when the default Herdr socket disappears. See [Trigger Action Engine](explanation/trigger-action-engine.md), [Configure Trigger Action](how-to/configure-trigger-action.md), [Trigger Action Reference](reference/trigger-action.md), and [ADR-0006](decisions/0006-supervise-trigger-action-with-systemd-user-service.md).
+:   The long-lived `serve` process of the `trigger-action` plugin that verifies webhooks, deduplicates firing alerts, routes events, and executes actions in Herdr. It runs in the `herdr-trigger-action-plugin.service` systemd user service started by the Herdr startup hook and exits when the default Herdr socket disappears. See [Trigger Action Engine](explanation/trigger-action-engine.md), [Configure Trigger Action](plugins/trigger-action.md), [Trigger Action Reference](reference/trigger-action.md), and [ADR-0006](decisions/0006-supervise-trigger-action-with-systemd-user-service.md).
 
 `Zensical`
 :   The static site generator that builds this documentation from Markdown, `mkdocs.yml`, and `docs/.nav.yml`. It is the maintained successor to Material for MkDocs. See [ADR-0001](decisions/0001-use-zensical-for-documentation.md).

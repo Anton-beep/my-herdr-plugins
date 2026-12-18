@@ -64,7 +64,7 @@ We choose **Option C** because `systemd --user` provides supervision, restart, a
 ## References
 
 - [Trigger Action Engine](../explanation/trigger-action-engine.md)
-- [Configure Trigger Action](../how-to/configure-trigger-action.md)
+- [Configure Trigger Action](../plugins/trigger-action.md)
 - [Trigger Action Reference](../reference/trigger-action.md)
 - [ADR-0003: Use Go standard library and per-plugin modules](0003-use-go-standard-library-and-per-plugin-modules.md)
 - [ADR-0005: Manage secrets with Ansible Vault and rendered config](0005-manage-secrets-with-ansible-vault.md)

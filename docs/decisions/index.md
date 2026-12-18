@@ -11,9 +11,10 @@ ADRs are immutable once accepted. To change a decision, create a new numbered AD
 | 0001 | [Use Zensical for documentation](0001-use-zensical-for-documentation.md) | Accepted | 2026-12-16 |
 | 0002 | [Adopt Diátaxis and arc42 structure](0002-adopt-diataxis-and-arc42.md) | Accepted | 2026-12-16 |
 | 0003 | [Use Go standard library and per-plugin modules](0003-use-go-standard-library-and-per-plugin-modules.md) | Superseded by [0008](0008-use-one-root-go-module.md) | 2026-12-16 |
-| 0004 | [Notify on Herdr done status only](0004-notify-on-herdr-done-status-only.md) | Accepted | 2026-12-16 |
+| 0004 | [Notify on Herdr done status only](0004-notify-on-herdr-done-status-only.md) | Superseded by [0010](0010-delay-done-notifications.md) | 2026-12-16 |
 | 0005 | [Manage secrets with Ansible Vault](0005-manage-secrets-with-ansible-vault.md) | Accepted | 2026-12-16 |
 | 0006 | [Supervise trigger-action with a systemd user service](0006-supervise-trigger-action-with-systemd-user-service.md) | Accepted | 2026-12-17 |
 | 0007 | [Share Go helpers through a vendored shared module](0007-share-go-code-through-vendored-shared-module.md) | Superseded by [0008](0008-use-one-root-go-module.md) | 2026-12-17 |
 | 0008 | [Use one root Go module for plugins and shared helpers](0008-use-one-root-go-module.md) | Accepted | 2026-12-17 |
 | 0009 | [Observe trigger-action with a runtime snapshot and TUI panel](0009-observe-trigger-action-with-snapshot-and-tui-panel.md) | Accepted | 2026-12-17 |
+| 0010 | [Delay done notifications by five minutes](0010-delay-done-notifications.md) | Accepted | 2026-12-17 |

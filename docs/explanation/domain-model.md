@@ -10,7 +10,7 @@ The repository is a monorepo, but its unit of ownership is the individual plugin
 
 A plugin declares its identity and behaviour in `herdr-plugin.toml`. The manifest tells Herdr the plugin's id, display name, version, minimum Herdr version, supported platforms, build command, and event hooks. For `telegram-notify`, the manifest declares one event hook on `pane.agent_status_changed` that runs the compiled Go binary.
 
-The manifest is the boundary between the repository and the Herdr runtime. Inside the plugin, Go code owns parsing, formatting, and network calls; outside it, Herdr owns event detection and process invocation. The plugin does not poll Herdr or call its CLI at runtime.
+The manifest is the boundary between the repository and the Herdr runtime. Inside the plugin, Go code owns parsing, formatting, state checks, and network calls; outside it, Herdr owns event detection, process invocation, and the live agent state exposed through its CLI. The plugin does not poll Herdr continuously; on a `done` event it uses `herdr agent get` to confirm that the completion is still current.
 
 ## Events, statuses, and the meaning of done
 
@@ -18,7 +18,9 @@ Herdr emits plugin events as JSON payloads in environment variables. The event r
 
 The `done` status has a specific meaning: the agent is idle and its completion has not been marked seen. When the user is already viewing the completion in the active tab, Herdr marks it seen and reports `idle` instead. Filtering on `done` therefore encodes the user's actual requirement — notify only about finished work the user has not seen — without the plugin maintaining any seen-state of its own. `blocked` is a different condition and intentionally does not notify.
 
-A context snapshot accompanies the event in `HERDR_PLUGIN_CONTEXT_JSON`. It carries user-facing labels for the workspace and tab, plus focused-pane information. The event's agent status decides whether a notification happens; the context supplies the human-readable location for the message.
+Because an immediate notification can be distracting when the user is still in the middle of reviewing or prompting, `telegram-notify` delays delivery. On a `done` event it reads the agent state, including Herdr's `state_change_seq`, and waits five minutes. It then reads the state again and notifies only if the agent is still `done` with the same sequence number. If the user viewed the completion, the agent resumed work or completed a newer turn, or the pane closed during the delay, the notification is skipped. The sequence comparison distinguishes the original completion from a fresh `done` that happens after an intervening status change.
+
+A context snapshot accompanies the event in `HERDR_PLUGIN_CONTEXT_JSON`. It carries user-facing labels for the workspace and tab, plus focused-pane information. The event's agent status decides whether a notification is considered; the context supplies the human-readable location for the message.
 
 ## Notification content
 
@@ -39,8 +41,9 @@ graph LR
     Playbook -->|renders config.json| ConfigDir["Herdr plugin config directory"]
     ConfigDir -->|read on invocation| Plugin["telegram-notify plugin"]
     Herdr["Herdr runtime"] -->|pane.agent_status_changed + context| Plugin
-    Plugin -->|done status only| BotAPI["Telegram Bot API"]
+    Plugin -->|herdr agent get status + state_change_seq| Herdr
+    Plugin -->|after 5 min if still done and unseen| BotAPI["Telegram Bot API"]
     BotAPI -->|message| Chat["Telegram chat"]
 ```
 
-The two inputs to the plugin are independent: Herdr supplies the event and context, while the rendered config directory supplies credentials. When the event is not `done`, the plugin exits successfully without consulting the context or the Telegram API, which is the key gating behaviour explored in the [Request Lifecycle](request-lifecycle.md).
+The inputs to the plugin are separate: Herdr supplies the event, context, and live agent state, while the rendered config directory supplies credentials. When the event is not `done`, the plugin exits successfully without consulting the context, Herdr's CLI, or the Telegram API. For a `done` event, a five-minute wait and a second state read gate whether the Telegram API is contacted, as explored in the [Request Lifecycle](request-lifecycle.md).

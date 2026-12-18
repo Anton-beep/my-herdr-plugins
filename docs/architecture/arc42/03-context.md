@@ -34,7 +34,7 @@ A C4 Level 1 context diagram for `telegram-notify` is in [Diagrams](../diagrams/
 |-----------------|------|---------------------------------|
 | User / repository owner | Person | Runs coding agents in Herdr, receives Telegram notifications and Grafana alerts, reviews spawned investigations, opens the trigger TUI panel to inspect active triggers, routes, and recent outcomes, develops the plugins, and maintains the repository. |
 | Maintainer / operator | Person | Edits encrypted vault credentials, non-secret config, and prompt source files; runs the Ansible playbook; configures the Grafana contact point; installs and starts plugins manually. |
-| Herdr runtime | External software system | Emits `pane.agent_status_changed` events, injects plugin environment variables, runs `./bin/telegram-notify`, the `trigger-action` startup hook, and the `triggers` pane command, answers `herdr plugin config-dir` and `herdr plugin pane open`, serves CLI workspace/tab/agent commands, and exposes the default session Unix socket. |
+| Herdr runtime | External software system | Emits `pane.agent_status_changed` events, injects plugin environment variables, runs `./bin/telegram-notify`, the `trigger-action` startup hook, and the `triggers` pane command, answers `herdr plugin config-dir` and `herdr plugin pane open`, serves CLI workspace/tab/agent commands including `herdr agent get` state queries, and exposes the default session Unix socket. |
 | Trigger-action TUI panel | Plugin component (in scope) | Read-only Bubble Tea process launched by Herdr from the `triggers` manifest pane entrypoint; polls `runtime_state.json` and renders triggers, routes, and events without reading `config.json` or mutating state. |
 | Herdr plugin config directory | External data store | Receives rendered `config.json` and copied `prompts/` files from Ansible; supplies `$HERDR_PLUGIN_CONFIG_DIR` to both plugins. |
 | Herdr plugin state directory | External data store | `HERDR_PLUGIN_STATE_DIR` holds the `run-service.sh` launcher written by `ensure-service`, `grafana_dedupe.json` written by `serve`, and `runtime_state.json` written by `serve` and read by the panel. |
@@ -49,7 +49,7 @@ A C4 Level 1 context diagram for `telegram-notify` is in [Diagrams](../diagrams/
 
 | Interface | Direction | Protocol / format |
 |-----------|-----------|-------------------|
-| Herdr event hook invocation | Inbound | Process execution with JSON payloads in `HERDR_PLUGIN_EVENT_JSON` and `HERDR_PLUGIN_CONTEXT_JSON`, plus `HERDR_PLUGIN_CONFIG_DIR`. |
+| Herdr event hook invocation | Inbound | Process execution with JSON payloads in `HERDR_PLUGIN_EVENT_JSON` and `HERDR_PLUGIN_CONTEXT_JSON`, plus `HERDR_PLUGIN_CONFIG_DIR` and `HERDR_BIN_PATH`. |
 | Herdr startup hook invocation | Inbound | Process execution `./bin/trigger-action ensure-service` with `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_STATE_DIR`, `HERDR_PLUGIN_ROOT`, `HERDR_BIN_PATH`, and `HERDR_SOCKET_PATH`. |
 | Herdr pane invocation | Inbound | Process execution `./bin/trigger-action panel` from the `triggers` manifest pane entrypoint with `HERDR_PLUGIN_STATE_DIR` (the only required variable). |
 | Grafana webhook | Inbound | HTTP `POST` only at `listen_addr` + `webhook_path`, body at most 1 MiB, hex HMAC-SHA256 signature header over the raw body or over `timestamp + ":" + body` when a timestamp header is configured, JSON Alertmanager/Grafana payload. Responses are `200`, `400`, `401`, `404`, `405`, `413`, `500`, or `503`. |
@@ -62,6 +62,7 @@ A C4 Level 1 context diagram for `telegram-notify` is in [Diagrams](../diagrams/
 | Runtime snapshot file | Outbound / inbound | Version 1 JSON at `$HERDR_PLUGIN_STATE_DIR/runtime_state.json`, mode `0600`, atomic temp-file-plus-rename writes by `serve`; the panel reads it every second and on manual refresh. |
 | Telegram sendMessage | Outbound | HTTPS `POST` with JSON body `chat_id`, `text`, and `disable_web_page_preview: true`. |
 | Herdr CLI config-dir query | Build/configuration time | `herdr plugin config-dir my-herdr-plugins.telegram-notify` and `herdr plugin config-dir my-herdr-plugins.trigger-action` print the plugin config directories. |
+| Herdr CLI agent state query | Outbound/read at runtime | `herdr agent get <pane_id>` via `HERDR_BIN_PATH` (or `herdr` on `PATH`) returns JSON with `agent_status` and `state_change_seq` before and after the 5-minute wait. |
 | Ansible Vault and playbook | Configuration time | `ansible-vault edit` and `ansible-playbook playbook.yml` run locally from `ansible/`; the playbook renders configs, copies `ansible/prompts/`, and installs the systemd user unit. |
 
 ## Scope
@@ -69,7 +70,7 @@ A C4 Level 1 context diagram for `telegram-notify` is in [Diagrams](../diagrams/
 | In scope | Out of scope |
 |----------|--------------|
 | Plugin source, root Go module, tests, manifests, READMEs, shared helpers under `shared/`, and systemd unit templates | Herdr runtime implementation and agent lifecycle |
-| Outbound Telegram `sendMessage` notification on `done` only | Telegram polling, replies, commands, or other Bot API methods |
+| Outbound Telegram `sendMessage` notification on `done` after a 5-minute live-state recheck | Telegram polling, replies, commands, or other Bot API methods |
 | Grafana webhook verification, firing-alert parsing, ordered routing, persistent dedupe, and `spawn_agent` execution | Grafana polling, Grafana Live/socket integration, resolved-alert handling, or triggers other than Grafana (only optional `schedule` and `next_check` snapshot fields are defined) |
 | Read-only runtime snapshot and trigger TUI panel opened through the manifest pane entrypoint | Native Herdr sidebar sections, mutating panel controls, panel HTTP/metrics endpoints, log streaming, or new network listeners |
 | Trigger-action service lifecycle through the Herdr startup hook, launcher, systemd user service, and socket watchdog | Named Herdr sessions, multiple Herdr servers, macOS/launchd, or Windows support |
