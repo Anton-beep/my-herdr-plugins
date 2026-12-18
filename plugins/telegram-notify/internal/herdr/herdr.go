@@ -5,15 +5,34 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf16"
 )
 
 // ErrAgentNotFound reports that Herdr no longer knows the requested pane target.
 var ErrAgentNotFound = errors.New("agent not found")
 
+// AgentSession is Herdr's reported session identity for an agent.
+type AgentSession struct {
+	Agent string
+	Kind  string
+	Value string
+}
+
 // AgentState is Herdr's live state for one agent pane.
 type AgentState struct {
 	Status         string
 	StateChangeSeq uint64
+	Agent          string
+	Name           string
+	Cwd            string
+	Session        AgentSession
+}
+
+// Details is additional notification context gathered after the final state check.
+type Details struct {
+	Task        string
+	LastMessage string
+	Screen      string
 }
 
 // Event is a Herdr plugin event payload.
@@ -88,7 +107,7 @@ func normalizeStatus(status string) string {
 }
 
 // FormatMessage renders the done or blocked notification for Telegram.
-func FormatMessage(event Event, ctx Context) string {
+func FormatMessage(event Event, ctx Context, state AgentState, details Details) string {
 	agent := firstNonEmpty(
 		event.Data.DisplayAgent,
 		event.Data.Agent,
@@ -98,8 +117,9 @@ func FormatMessage(event Event, ctx Context) string {
 		agent = "Agent"
 	}
 
+	blocked := IsBlocked(event.Data.AgentStatus)
 	message := "✅ " + agent + " finished"
-	if IsBlocked(event.Data.AgentStatus) {
+	if blocked {
 		message = "⚠️ " + agent + " blocked"
 	}
 
@@ -117,7 +137,154 @@ func FormatMessage(event Event, ctx Context) string {
 		message += "\n" + strings.Join(location, " · ")
 	}
 
-	return message
+	lines := make([]string, 0, 6)
+	if project := singleLine(state.Cwd); project != "" {
+		lines = append(lines, "Project: "+truncateTailUnits(project, maxProjectUnits))
+	}
+	if name := singleLine(state.Name); name != "" && name != agent {
+		lines = append(lines, "Name: "+name)
+	}
+	if task := singleLine(details.Task); task != "" {
+		lines = append(lines, "Task: "+truncateHeadUnits(task, maxTaskUnits))
+	}
+	if lastMessage := cleanText(details.LastMessage); lastMessage != "" {
+		label := "Reply: "
+		if blocked {
+			label = "Last message: "
+		}
+		lines = append(lines, label+truncateHeadUnits(lastMessage, maxMessageUnits))
+	}
+	if screen := cleanScreen(details.Screen); screen != "" {
+		lines = append(lines, "Screen: "+truncateTailUnits(screen, maxScreenUnits))
+	}
+	if len(lines) > 0 {
+		message += "\n" + strings.Join(lines, "\n")
+	}
+	return truncateHeadUnits(message, maxTotalUnits)
+}
+
+const (
+	maxTaskUnits       = 300
+	maxMessageUnits    = 1200
+	maxScreenUnits     = 600
+	maxProjectUnits    = 200
+	maxTotalUnits      = 4000
+	maxScreenLineCount = 12
+	borderChars        = "─━│┃┌┐└┘├┤┬┴┼╭╮╯╰═║╔╗╚╝╠╣╦╩╬"
+)
+
+func singleLine(value string) string {
+	return strings.Join(strings.Fields(cleanText(value)), " ")
+}
+
+func cleanText(value string) string {
+	value = strings.ToValidUTF8(value, "\uFFFD")
+	value = strings.ReplaceAll(value, "\r\n", "\n")
+	value = strings.ReplaceAll(value, "\r", "\n")
+	value = strings.ReplaceAll(value, "\t", " ")
+
+	var b strings.Builder
+	for _, r := range value {
+		if r == '\n' || (r >= 0x20 && r != 0x7f) {
+			b.WriteRune(r)
+		}
+	}
+
+	lines := strings.Split(b.String(), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " ")
+	}
+	text := strings.TrimSpace(strings.Join(lines, "\n"))
+	for strings.Contains(text, "\n\n\n") {
+		text = strings.ReplaceAll(text, "\n\n\n", "\n\n")
+	}
+	return text
+}
+
+func cleanScreen(raw string) string {
+	text := cleanText(raw)
+	if text == "" {
+		return ""
+	}
+
+	cleaned := make([]string, 0, len(text))
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(strings.Trim(line, " "+borderChars))
+		if line != "" {
+			cleaned = append(cleaned, line)
+		}
+	}
+	if len(cleaned) > maxScreenLineCount {
+		cleaned = cleaned[len(cleaned)-maxScreenLineCount:]
+	}
+	return strings.Join(cleaned, "\n")
+}
+
+func truncateHeadUnits(value string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if utf16Len(value) <= max {
+		return value
+	}
+	if max == 1 {
+		return "…"
+	}
+
+	var b strings.Builder
+	used := 0
+	for _, r := range value {
+		width := utf16.RuneLen(r)
+		if width < 0 {
+			width = 1
+		}
+		if used+width > max-1 {
+			break
+		}
+		b.WriteRune(r)
+		used += width
+	}
+	return b.String() + "…"
+}
+
+func truncateTailUnits(value string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if utf16Len(value) <= max {
+		return value
+	}
+	if max == 1 {
+		return "…"
+	}
+
+	runes := []rune(value)
+	used := 0
+	start := len(runes)
+	for i := len(runes) - 1; i >= 0; i-- {
+		width := utf16.RuneLen(runes[i])
+		if width < 0 {
+			width = 1
+		}
+		if used+width > max-1 {
+			break
+		}
+		used += width
+		start = i
+	}
+	return "…" + string(runes[start:])
+}
+
+func utf16Len(value string) int {
+	units := 0
+	for _, r := range value {
+		width := utf16.RuneLen(r)
+		if width < 0 {
+			width = 1
+		}
+		units += width
+	}
+	return units
 }
 
 func firstNonEmpty(values ...string) string {
