@@ -10,7 +10,7 @@ import (
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/config"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/herdrcli"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/notify"
-	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/telegram"
+	"github.com/Anton-beep/my-herdr-plugins/shared/telegram"
 )
 
 func main() {
