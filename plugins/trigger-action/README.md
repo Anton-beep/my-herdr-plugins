@@ -37,16 +37,11 @@ Run Ansible commands from the repository's `ansible/` directory. The playbook re
 
 1. Store the Grafana webhook HMAC secret in Ansible Vault. Generate a value with `openssl rand -hex 32`, then set `vault_grafana_webhook_hmac_secret` in `ansible/group_vars/all/vault.yml` using `ansible-vault edit group_vars/all/vault.yml`. Do not commit the generated value or a decrypted vault file.
 
-2. Create prompt source files under `ansible/prompts/`. This directory is gitignored and no real prompt content is committed. The default route in `ansible/group_vars/all/config.yml` references `investigate-generic.md`, so create `ansible/prompts/investigate-generic.md` or change the route's `prompt_file` to a file you create. The playbook copies these files into `$HERDR_PLUGIN_CONFIG_DIR/prompts/` with directory mode `0700` and file mode `0600`. If `ansible/prompts/` is absent, the playbook creates an empty runtime prompts directory, and `serve` fails startup while a configured route references a missing prompt file.
+2. Create prompt source files under `ansible/prompts/`. This directory is gitignored and no real prompt content is committed. The default route in `ansible/group_vars/all/trigger-action.yml` references `investigate-generic.md`, so create `ansible/prompts/investigate-generic.md` or change the route's `prompt_file` to a file you create. The playbook copies these files into `$HERDR_PLUGIN_CONFIG_DIR/prompts/` with directory mode `0700` and file mode `0600`. If `ansible/prompts/` is absent, the playbook creates an empty runtime prompts directory, and `serve` fails startup while a configured route references a missing prompt file.
 
-3. Edit non-secret deployment variables in `ansible/group_vars/all/config.yml`: `trigger_action_listen_addr`, `trigger_action_webhook_path`, `trigger_action_hmac_signature_header`, `trigger_action_hmac_timestamp_header`, `trigger_action_hmac_timestamp_max_skew_seconds`, and `trigger_action_routes`. The default configuration is:
+3. Edit non-secret variables in `ansible/group_vars/all/trigger-action.yml`: `trigger_action_routes`, `trigger_action_plugin_id`, and `trigger_action_systemd_user_dir`. The default route configuration is:
 
    ```yaml
-   trigger_action_listen_addr: "127.0.0.1:8787"
-   trigger_action_webhook_path: "/webhooks/grafana"
-   trigger_action_hmac_signature_header: "X-Grafana-Alerting-Signature"
-   trigger_action_hmac_timestamp_header: ""
-   trigger_action_hmac_timestamp_max_skew_seconds: 300
    trigger_action_routes:
      - match: {}
        action: "spawn_agent"
@@ -56,6 +51,8 @@ Run Ansible commands from the repository's `ansible/` directory. The playbook re
          agent_kind: "pi"
          prompt_file: "investigate-generic.md"
    ```
+
+   Single-use runtime defaults are hardcoded in `ansible/templates/trigger-action-config.json.j2`: `listen_addr` (`127.0.0.1:8787`), `webhook_path` (`/webhooks/grafana`), `grafana.signature_header` (`X-Grafana-Alerting-Signature`), `grafana.timestamp_header` (empty), and `grafana.timestamp_max_skew_seconds` (`300`). Edit that template to change them. The service unit's launcher path is computed in `ansible/templates/herdr-trigger-action-plugin.service.j2`.
 
    Put specific label-matching routes before a catch-all route (`match: {}` or an omitted `match`). Routes are checked in order and the first match wins; the catch-all catches every remaining firing alert.
 
@@ -320,7 +317,7 @@ For a batch of firing alerts, all alerts are parsed, dedupe-checked, routed, and
 |---------|---------------|
 | Service exits immediately at startup, or restarts repeatedly | Check `journalctl --user -u herdr-trigger-action-plugin.service`. A missing or invalid `config.json`, missing or malformed prompt file, unknown action, invalid route params, or corrupt `$HERDR_PLUGIN_STATE_DIR/grafana_dedupe.json` is fatal. Fix the file or rerun Ansible, then restart the service. |
 | Startup fails with a missing prompt error | The route references a file that is not in `$HERDR_PLUGIN_CONFIG_DIR/prompts/`. Create the file in `ansible/prompts/`, rerun the playbook from `ansible/`, and restart the service. For the default route, create `ansible/prompts/investigate-generic.md`. |
-| Grafana reports 401 | The HMAC secret, signature header, or timestamp header does not match between `config.json` and the Grafana contact point. Re-enter the same `vault_grafana_webhook_hmac_secret` value in Grafana, check `trigger_action_hmac_signature_header` and `trigger_action_hmac_timestamp_header`, rerun the playbook, and restart the service. If timestamp verification is enabled, the timestamp must be Unix seconds within the configured skew. |
+| Grafana reports 401 | The HMAC secret, signature header, or timestamp header does not match between `config.json` and the Grafana contact point. Re-enter the same `vault_grafana_webhook_hmac_secret` value in Grafana, check `grafana.signature_header` and `grafana.timestamp_header` in `ansible/templates/trigger-action-config.json.j2` and the rendered `config.json`, rerun the playbook, and restart the service. If timestamp verification is enabled, the timestamp must be Unix seconds within the configured skew. |
 | Grafana reports 503 | Herdr is not running or the default session socket is unavailable (`server_not_running`). Start the default Herdr session; no dedupe entry was recorded, so a Grafana retry can succeed. |
 | Grafana reports 400 | Check the payload is a single valid JSON object with `fingerprint` and parseable `startsAt` on every firing alert. |
 | Grafana reports 500 | Check the service log for the action or dedupe error. Common causes include a missing `cwd`, an ambiguous workspace label, or a Herdr CLI failure. |

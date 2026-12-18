@@ -29,14 +29,13 @@ This guide shows you how to configure the `trigger-action` plugin so Grafana can
 
    Set `vault_grafana_webhook_hmac_secret` to the generated value and save the file. Do not commit the generated value, `ansible/.vault_pass`, or decrypted vault content.
 
-3. Edit the non-secret variables in `group_vars/all/config.yml` (relative to `ansible/`) for your machine:
+3. Edit the non-secret variables in `group_vars/all/trigger-action.yml` (relative to `ansible/`) for your machine:
 
-   - `trigger_action_listen_addr` is the HTTP listen address, default `127.0.0.1:8787`.
-   - `trigger_action_webhook_path` is the webhook path, default `/webhooks/grafana`, and must start with `/`.
-   - `trigger_action_hmac_signature_header` is the signature header name, default `X-Grafana-Alerting-Signature`.
-   - `trigger_action_hmac_timestamp_header` is the optional timestamp header name, default empty for body-only signatures.
-   - `trigger_action_hmac_timestamp_max_skew_seconds` is the allowed timestamp skew, default `300`.
    - `trigger_action_routes` is the ordered route list. Each route has `match`, `action`, and `params`. Put specific label-matching routes before a catch-all route (`match: {}` or omitted `match`), because routes are evaluated in order and the first match wins.
+   - `trigger_action_systemd_user_dir` is the systemd user unit directory.
+   - `trigger_action_plugin_id` is the plugin id used for config discovery and the launcher path.
+
+   Single-use runtime defaults are hardcoded in `ansible/templates/trigger-action-config.json.j2`: `listen_addr` (`127.0.0.1:8787`), `webhook_path` (`/webhooks/grafana`), `grafana.signature_header` (`X-Grafana-Alerting-Signature`), `grafana.timestamp_header` (`""`), and `grafana.timestamp_max_skew_seconds` (`300`). Edit that template to change them. The launcher path is computed in `ansible/templates/herdr-trigger-action-plugin.service.j2`.
 
    For each `spawn_agent` route, edit `workspace` (the exact Herdr workspace label), `cwd` (an absolute existing directory), `agent_kind`, and `prompt_file` (a filename relative to the runtime prompts directory). The default route uses `investigations`, `{{ lookup('env', 'HOME') }}/investigations`, `pi`, and `investigate-generic.md`. The default `cwd` is `~/investigations`; create that directory on the machine running Herdr or edit the route's `cwd` to an existing absolute directory, otherwise the first matching alert fails preparation and returns HTTP 500.
 
@@ -62,11 +61,11 @@ This guide shows you how to configure the `trigger-action` plugin so Grafana can
 
    1. In Grafana, open **Alerts & IRM** → **Alerting** → **Notification configuration** → **Contact points**.
    2. Add a contact point and select **Webhook** as the integration type.
-   3. Set **URL** to `http://<host>:<port>/webhooks/grafana`, using the host and port from `trigger_action_listen_addr` and the path from `trigger_action_webhook_path`. The default `127.0.0.1:8787` accepts local connections only; use a reachable listen address and firewall rules if Grafana runs elsewhere.
+   3. Set **URL** to `http://127.0.0.1:8787/webhooks/grafana` by default, or use the `listen_addr` and `webhook_path` values configured in `ansible/templates/trigger-action-config.json.j2`. The default `127.0.0.1:8787` accepts local connections only; use a reachable listen address and firewall rules if Grafana runs elsewhere.
    4. Set the HTTP method to **POST**.
    5. Set **HMAC Signature Secret** to the exact value stored in `vault_grafana_webhook_hmac_secret`.
-   6. Set **HMAC Signature Header** to `X-Grafana-Alerting-Signature` or the configured `trigger_action_hmac_signature_header`.
-   7. Leave **Timestamp Header** empty when `trigger_action_hmac_timestamp_header` is empty. If you configure a timestamp header in `config.yml`, enter the same header name in Grafana; the plugin requires a Unix-seconds timestamp in that header and verifies the HMAC over `timestamp + ":" + body`, rejecting timestamps outside the configured skew.
+   6. Set **HMAC Signature Header** to `X-Grafana-Alerting-Signature` by default, or the `grafana.signature_header` value configured in `ansible/templates/trigger-action-config.json.j2`.
+   7. Leave **Timestamp Header** empty while `grafana.timestamp_header` is empty in `ansible/templates/trigger-action-config.json.j2`. If you set it in the template, enter the same header name in Grafana; the plugin requires a Unix-seconds timestamp in that header and verifies the HMAC over `timestamp + ":" + body`, rejecting timestamps outside the configured skew.
    8. Save the contact point and route your alerts to it through the notification policy or the alert rule's contact point selection. Only firing alerts are processed; resolved alerts are ignored.
 
 7. Start or restart Herdr so the startup hook runs `./bin/trigger-action ensure-service`. The hook writes `$HERDR_PLUGIN_STATE_DIR/run-service.sh` with mode `0700` and runs `systemctl --user restart herdr-trigger-action-plugin.service`, which starts the service even though the unit is not enabled. After later changes to `config.json`, prompt files, or the unit, either restart Herdr or run the manual restart:
@@ -114,6 +113,6 @@ This guide shows you how to configure the `trigger-action` plugin so Grafana can
 
 ## Safe verification of playbook changes
 
-Do not test playbook changes against your real Herdr configuration or real systemd user state. Use temporary config and state directories, a fake `herdr_bin` that prints a temporary config directory, a fake `trigger_action_systemctl_bin`, and a temporary unit destination. The playbook's `trigger_action_systemd_user_dir` and `trigger_action_systemctl_bin` variables override the unit destination and systemctl command, and `HOME`/`XDG_*` determine the state directory. Remove temporary directories after stopping the test service.
+Do not test playbook changes against your real Herdr configuration or real systemd user state. Use temporary config and state directories, a fake `herdr_bin` that prints a temporary config directory, a fake `systemctl` executable ahead of `PATH`, and a temporary unit destination. The playbook's `trigger_action_systemd_user_dir` variable overrides the unit destination, and `HOME`/`XDG_*` determine the state directory. Remove temporary directories after stopping the test service.
 
 See the [Trigger Action Reference](../reference/trigger-action.md) for the exact config keys, route matching, template fields, prompt resolution, HMAC behavior, status codes, dedupe state, runtime snapshot schema, TUI panel keybindings and failure states, spawn_agent parameters, and Ansible variables.

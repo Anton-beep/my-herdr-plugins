@@ -1,11 +1,11 @@
 {{ {
-  "listen_addr": trigger_action_listen_addr | string,
-  "webhook_path": trigger_action_webhook_path | string,
+  "listen_addr": "127.0.0.1:8787",
+  "webhook_path": "/webhooks/grafana",
   "grafana": {
     "hmac_secret": vault_grafana_webhook_hmac_secret | string,
-    "signature_header": trigger_action_hmac_signature_header | string,
-    "timestamp_header": trigger_action_hmac_timestamp_header | string,
-    "timestamp_max_skew_seconds": trigger_action_hmac_timestamp_max_skew_seconds | int
+    "signature_header": "X-Grafana-Alerting-Signature",
+    "timestamp_header": "",
+    "timestamp_max_skew_seconds": 300
   },
   "routes": trigger_action_routes
 } | to_nice_json }}

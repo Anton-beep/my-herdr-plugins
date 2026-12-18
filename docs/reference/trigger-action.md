@@ -345,34 +345,27 @@ Run Ansible commands from `ansible/`, which uses `ansible/ansible.cfg` with `inv
 
 | File or variable | Type or source | Required or default | Rules and rendered result |
 |------------------|----------------|---------------------|--------------------------|
-| `vault_grafana_webhook_hmac_secret` | `ansible/group_vars/all/vault.yml` (encrypted) | Required; vault placeholder is empty | Must be non-empty after trimming and string coercion before the playbook calls Herdr. Rendered into `grafana.hmac_secret`. Never stored in `config.yml` or committed in plaintext. |
-| `trigger_action_listen_addr` | `ansible/group_vars/all/config.yml` | Default `127.0.0.1:8787` | Rendered into `listen_addr`. |
-| `trigger_action_webhook_path` | `ansible/group_vars/all/config.yml` | Default `/webhooks/grafana` | Rendered into `webhook_path`. |
-| `trigger_action_hmac_signature_header` | `ansible/group_vars/all/config.yml` | Default `X-Grafana-Alerting-Signature` | Rendered into `grafana.signature_header`. |
-| `trigger_action_hmac_timestamp_header` | `ansible/group_vars/all/config.yml` | Default empty string | Rendered into `grafana.timestamp_header`. |
-| `trigger_action_hmac_timestamp_max_skew_seconds` | `ansible/group_vars/all/config.yml` | Default `300` | Coerced to integer and rendered into `grafana.timestamp_max_skew_seconds`. |
-| `trigger_action_routes` | `ansible/group_vars/all/config.yml` | Required; default contains one catch-all `spawn_agent` route | Must contain at least one route and is rendered into `routes`. The default route uses workspace `investigations`, cwd `{{ lookup('env', 'HOME') }}/investigations`, agent kind `pi`, and prompt file `investigate-generic.md`. |
+| `vault_grafana_webhook_hmac_secret` | `ansible/group_vars/all/vault.yml` (encrypted) | Required; vault placeholder is empty | Must be non-empty after trimming and string coercion before the playbook calls Herdr. Rendered into `grafana.hmac_secret`. Never stored in `trigger-action.yml` or committed in plaintext. |
+| `trigger_action_routes` | `ansible/group_vars/all/trigger-action.yml` | Required; default contains one catch-all `spawn_agent` route | Must contain at least one route and is rendered into `routes`. The default route uses workspace `investigations`, cwd `{{ lookup('env', 'HOME') }}/investigations`, agent kind `pi`, and prompt file `investigate-generic.md`. |
 | `herdr_bin` | `ansible/group_vars/all/vars.yml` (plaintext) | Default `herdr` | Invoked as `{{ herdr_bin }} plugin config-dir my-herdr-plugins.trigger-action` to locate the config directory; override with `-e herdr_bin=...` for temporary test executables. |
-| `trigger_action_plugin_id` | Playbook var | `my-herdr-plugins.trigger-action` | Plugin id used in config-dir lookup and state path. |
-| `trigger_action_systemctl_bin` | Playbook var | Default `systemctl` | Command used for `--user daemon-reload` when the unit changed. |
-| `trigger_action_systemd_user_dir` | Playbook var | `{{ (lookup('env', 'XDG_CONFIG_HOME') or (lookup('env', 'HOME') ~ '/.config')) }}/systemd/user` | Destination directory for the unit file; created with mode `0700`. |
-| `trigger_action_state_root` | Playbook var | `{{ lookup('env', 'XDG_STATE_HOME') or (lookup('env', 'HOME') ~ '/.local/state') }}` | Root for computing the launcher path. |
-| `trigger_action_state_dir` | Playbook var | `{{ trigger_action_state_root }}/herdr/plugins/{{ trigger_action_plugin_id }}` | Herdr plugin state directory. |
-| `trigger_action_launcher_path` | Playbook var | `{{ trigger_action_state_dir }}/run-service.sh` | Rendered into the unit's `ExecStart`. |
+| `trigger_action_plugin_id` | `ansible/group_vars/all/trigger-action.yml` | `my-herdr-plugins.trigger-action` | Plugin id used in config-dir lookup and the systemd unit launcher path. |
+| `trigger_action_systemd_user_dir` | `ansible/group_vars/all/trigger-action.yml` | `{{ (lookup('env', 'XDG_CONFIG_HOME') or (lookup('env', 'HOME') ~ '/.config')) }}/systemd/user` | Destination directory for the unit file; created with mode `0700`. |
+
+Single-use runtime defaults are hardcoded in `ansible/templates/trigger-action-config.json.j2`: `listen_addr` (`127.0.0.1:8787`), `webhook_path` (`/webhooks/grafana`), `grafana.signature_header` (`X-Grafana-Alerting-Signature`), `grafana.timestamp_header` (`""`), and `grafana.timestamp_max_skew_seconds` (`300`). Edit the template to change them. The launcher path in `ansible/templates/herdr-trigger-action-plugin.service.j2` is computed inline from `$XDG_STATE_HOME` or `$HOME/.local/state`, `trigger_action_plugin_id`, and `run-service.sh`.
 
 Ansible files:
 
 | Path | Purpose |
 |------|---------|
 | `ansible/group_vars/all/vars.yml` | Non-secret shared variables such as `herdr_bin`. |
-| `ansible/group_vars/all/config.yml` | Non-secret trigger-action settings and default route. |
+| `ansible/group_vars/all/trigger-action.yml` | Non-secret trigger-action variables `trigger_action_plugin_id`, `trigger_action_systemd_user_dir`, and `trigger_action_routes`. |
 | `ansible/group_vars/all/vault.yml` | Vault-encrypted `vault_grafana_webhook_hmac_secret`. |
-| `ansible/templates/trigger-action-config.json.j2` | Renders `config.json` with the vault secret and non-secret settings. |
-| `ansible/templates/herdr-trigger-action-plugin.service.j2` | Renders the systemd user unit. |
+| `ansible/templates/trigger-action-config.json.j2` | Renders `config.json` with the vault secret, hardcoded single-use defaults, and routes. |
+| `ansible/templates/herdr-trigger-action-plugin.service.j2` | Renders the systemd user unit with the computed launcher path. |
 | `ansible/prompts/` | Gitignored operator prompt source files; copied to `$HERDR_PLUGIN_CONFIG_DIR/prompts/`. |
 | `ansible/playbook.yml` | Tagged `trigger-action` tasks for assertions, config directory discovery, config and unit rendering, prompt copying, and conditional daemon reload. |
 
-Playbook tasks tagged `trigger-action` perform these actions in order: assert the vault secret and routes are present; locate the config directory with `{{ herdr_bin }} plugin config-dir {{ trigger_action_plugin_id }}`; ensure the config directory mode `0700`; render `config.json` mode `0600`; ensure `$HERDR_PLUGIN_CONFIG_DIR/prompts` mode `0700`; stat `{{ playbook_dir }}/prompts`; find files there when present; copy each basename into the runtime prompts directory mode `0600`; ensure the systemd user directory mode `0700`; render the unit mode `0644`; and run `{{ trigger_action_systemctl_bin }} --user daemon-reload` when the unit changed. No task enables, starts, or restarts the service.
+Playbook tasks tagged `trigger-action` perform these actions in order: assert the vault secret and routes are present; locate the config directory with `{{ herdr_bin }} plugin config-dir {{ trigger_action_plugin_id }}`; ensure the config directory mode `0700`; render `config.json` mode `0600`; ensure `$HERDR_PLUGIN_CONFIG_DIR/prompts` mode `0700`; stat `{{ playbook_dir }}/prompts`; find files there when present; copy each basename into the runtime prompts directory mode `0600`; ensure the systemd user directory mode `0700`; render the unit mode `0644`; and run `systemctl --user daemon-reload` when the unit changed. No task enables, starts, or restarts the service.
 
 ## Errors and exit statuses
 

@@ -3,13 +3,6 @@
   hosts: localhost
   connection: local
   gather_facts: false
-  vars:
-    trigger_action_plugin_id: my-herdr-plugins.trigger-action
-    trigger_action_systemctl_bin: systemctl
-    trigger_action_systemd_user_dir: "{{ (lookup('env', 'XDG_CONFIG_HOME') or (lookup('env', 'HOME') ~ '/.config')) }}/systemd/user"
-    trigger_action_state_root: "{{ lookup('env', 'XDG_STATE_HOME') or (lookup('env', 'HOME') ~ '/.local/state') }}"
-    trigger_action_state_dir: "{{ trigger_action_state_root }}/herdr/plugins/{{ trigger_action_plugin_id }}"
-    trigger_action_launcher_path: "{{ trigger_action_state_dir }}/run-service.sh"
   tasks:
     - name: Require Telegram credentials in Ansible Vault
       ansible.builtin.assert:
@@ -53,7 +46,7 @@
           Set vault_grafana_webhook_hmac_secret in
           ansible/group_vars/all/vault.yml with:
           ansible-vault edit group_vars/all/vault.yml
-          and define at least one route in ansible/group_vars/all/config.yml
+          and define at least one route in ansible/group_vars/all/trigger-action.yml
       tags: [trigger-action]
 
     - name: Locate trigger-action plugin config directory
@@ -127,7 +120,7 @@
 
     - name: Reload systemd user units
       ansible.builtin.command:
-        cmd: "{{ trigger_action_systemctl_bin }} --user daemon-reload"
+        cmd: "systemctl --user daemon-reload"
       when: trigger_action_unit.changed
       changed_when: true
       tags: [trigger-action]

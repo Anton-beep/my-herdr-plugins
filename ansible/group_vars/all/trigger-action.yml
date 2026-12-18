@@ -1,0 +1,12 @@
+---
+# Non-secret Ansible variables for the trigger-action plugin.
+trigger_action_plugin_id: "my-herdr-plugins.trigger-action"
+trigger_action_systemd_user_dir: "{{ (lookup('env', 'XDG_CONFIG_HOME') or (lookup('env', 'HOME') ~ '/.config')) }}/systemd/user"
+trigger_action_routes:
+  - match: {}
+    action: "spawn_agent"
+    params:
+      workspace: "investigations"
+      cwd: "{{ lookup('env', 'HOME') }}/investigations"
+      agent_kind: "pi"
+      prompt_file: "investigate-generic.md"

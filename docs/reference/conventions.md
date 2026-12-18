@@ -45,6 +45,7 @@ This reference records the coding, packaging, secrets, and documentation convent
 ## Secrets and Ansible conventions
 
 - Credentials exist only as Ansible Vault-encrypted values in `ansible/group_vars/all/vault.yml`, edited with `ansible-vault edit`.
+- Non-secret Ansible variables are grouped by plugin in `ansible/group_vars/all/<plugin>.yml`; variables shared by all plugins live in `ansible/group_vars/all/vars.yml`; secrets remain in `ansible/group_vars/all/vault.yml`.
 - `ansible/.vault_pass`, `ansible/.vault_pass.txt`, plaintext tokens, decrypted vault content, and rendered `config.json` files are never committed.
 - Ansible playbooks query the config directory through the Herdr CLI (`herdr plugin config-dir <plugin-id>`) rather than hard-coding a path.
 - Rendered config directories use mode `0700`; rendered `config.json` files use mode `0600`.

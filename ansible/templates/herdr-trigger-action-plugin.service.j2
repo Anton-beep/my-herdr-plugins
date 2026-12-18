@@ -3,6 +3,6 @@ Description=Herdr trigger-action engine
 
 [Service]
 Type=simple
-ExecStart={{ trigger_action_launcher_path }}
+ExecStart={{ (lookup('env', 'XDG_STATE_HOME') or (lookup('env', 'HOME') ~ '/.local/state')) }}/herdr/plugins/{{ trigger_action_plugin_id }}/run-service.sh
 Restart=on-failure
 RestartSec=2

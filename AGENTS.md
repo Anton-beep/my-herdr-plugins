@@ -15,9 +15,14 @@ This repository holds personal Herdr plugins. Each plugin is self-contained unde
 - Prefer the Go standard library; avoid third-party dependencies unless asked.
 - Keep tests colocated with the code they cover, and run `go test ./...` and `go vet ./...` from the repository root or from the plugin directory. Verify a build with `go build -trimpath -o bin/<name> ./cmd/<name>`.
 - Do not create nested `go.mod` files or vendor copied shared code; shared packages live under `shared/` in the root module and are imported directly.
-- Store secrets only in Ansible Vault (`ansible/group_vars/all/vault.yml`, edited with `ansible-vault edit`). Never commit `ansible/.vault_pass`, plaintext tokens, decrypted vault content, or rendered `config.json` files.
-- Run Ansible commands from `ansible/`. Ansible tests and verification must use temporary config directories and a fake `herdr_bin`, never the real `herdr` binary or the user's real config directory.
 - Do not create a remote, push, install or link plugins, or modify the user's Herdr configuration unless explicitly asked.
+
+## Ansible
+
+- Keep non-secret variables split by plugin in `ansible/group_vars/all/<plugin>.yml`; shared variables live in `ansible/group_vars/all/vars.yml`.
+- Store secrets only in Ansible Vault (`ansible/group_vars/all/vault.yml`, edited with `ansible-vault edit`). Never commit `ansible/.vault_pass`, plaintext tokens, decrypted vault content, or rendered `config.json` files.
+- Run Ansible commands from `ansible/`. Verification must use temporary config directories and a fake `herdr_bin`, never the real `herdr` binary or the user's real config directory.
+- Add an Ansible variable only when its value is used more than once in templates; if it is used only once, hardcode it in the template. This rule should be ignored for some values which are likely to be changed, even if used only once (for example, ip address and port of a server, username, login, etc.)
 
 ## Adding a plugin
 
