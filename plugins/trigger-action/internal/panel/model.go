@@ -58,12 +58,13 @@ type snapshotLoadedMsg struct {
 type refreshTickMsg struct{}
 
 type layout struct {
-	tooSmall    bool
-	wide        bool
-	listWidth   int
-	detailWidth int
-	listRows    int
-	detailRows  int
+	tooSmall         bool
+	wide             bool
+	listWidth        int
+	detailWidth      int
+	listRows         int
+	detailRows       int
+	stackedSeparator bool
 }
 
 // Model is the Bubble Tea model for the read-only trigger-action panel.
@@ -359,7 +360,14 @@ func (m Model) layout() layout {
 	}
 	l.listWidth = m.width
 	l.detailWidth = m.width
-	total := bodyHeight - 5
+	// Keep the stacked separator only when both bordered boxes still keep at
+	// least one content row: 4 border rows + 2 content rows + 1 separator row.
+	l.stackedSeparator = bodyHeight >= 7
+	overhead := 4
+	if l.stackedSeparator {
+		overhead++
+	}
+	total := bodyHeight - overhead
 	if total < 0 {
 		total = 0
 	}

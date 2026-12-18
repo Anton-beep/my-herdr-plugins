@@ -618,6 +618,42 @@ func TestModelRefreshHelpQuitAndResize(t *testing.T) {
 		}
 	}
 
+	// At the declared minimum 50x10 the stacked layout drops its separator so
+	// both the list and the detail pane keep one content row.
+	m, _ = t4Update(t, m, tea.WindowSizeMsg{Width: 50, Height: 10})
+	minLayout := m.layout()
+	if minLayout.stackedSeparator {
+		t.Errorf("50x10 stackedSeparator = true, want false")
+	}
+	if minLayout.listRows < 1 || minLayout.detailRows < 1 {
+		t.Fatalf("50x10 layout rows = list:%d detail:%d, want >=1 each", minLayout.listRows, minLayout.detailRows)
+	}
+	minView := m.View().Content
+	for _, want := range []string{"Grafana webhook", "Grafana webhook (grafana)"} {
+		if !strings.Contains(minView, want) {
+			t.Errorf("50x10 view missing %q:\n%s", want, minView)
+		}
+	}
+
+	// With an error banner, 50x10 leaves only one content row: the list keeps
+	// it and the detail pane renders empty borders rather than failing silently.
+	m, _ = t4Update(t, m, snapshotLoadedMsg{err: errors.New("parse snapshot: truncated")})
+	m, _ = t4Update(t, m, tea.WindowSizeMsg{Width: 50, Height: 10})
+	bannerLayout := m.layout()
+	if bannerLayout.listRows != 1 || bannerLayout.detailRows != 0 {
+		t.Fatalf("50x10 banner layout rows = list:%d detail:%d, want 1/0", bannerLayout.listRows, bannerLayout.detailRows)
+	}
+	bannerView := m.View().Content
+	for _, want := range []string{"snapshot error: parse snapshot: truncated", "last fired never"} {
+		if !strings.Contains(bannerView, want) {
+			t.Errorf("50x10 banner view missing %q:\n%s", want, bannerView)
+		}
+	}
+	if strings.Contains(bannerView, "(grafana)") {
+		t.Errorf("50x10 banner view rendered detail content with zero detail rows:\n%s", bannerView)
+	}
+	m, _ = t4Update(t, m, snapshotLoadedMsg{snap: t4Snapshot(t4Now())})
+
 	m, _ = t4Update(t, m, tea.WindowSizeMsg{Width: 120, Height: 30})
 	if l := m.layout(); l.listWidth != 40 || l.detailWidth != 80 || l.listRows <= 0 || l.detailRows <= 0 {
 		t.Errorf("120x30 layout = %+v, want listWidth 40 detailWidth 80 positive rows", l)

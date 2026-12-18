@@ -93,9 +93,11 @@ func (m Model) bodyLines(l layout) []string {
 	if l.wide {
 		return joinHorizontal(listBox, detailBox)
 	}
-	lines := make([]string, 0, len(listBox)+1+len(detailBox))
+	lines := make([]string, 0, len(listBox)+len(detailBox)+1)
 	lines = append(lines, listBox...)
-	lines = append(lines, strings.Repeat("-", m.width))
+	if l.stackedSeparator {
+		lines = append(lines, strings.Repeat("-", m.width))
+	}
 	lines = append(lines, detailBox...)
 	return lines
 }
