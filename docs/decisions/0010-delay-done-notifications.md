@@ -1,7 +1,7 @@
 # ADR-0010: Delay done notifications by five minutes
 
 - **Date:** 2026-12-17
-- **Status:** Accepted
+- **Status:** Accepted; extended by [ADR-0011](0011-notify-on-blocked-status.md)
 - **Deciders:** Repository owner
 
 ## Context
