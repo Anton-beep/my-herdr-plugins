@@ -1,11 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +21,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/engine"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/service"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/snapshot"
 	"github.com/Anton-beep/my-herdr-plugins/shared/executil"
 )
 
@@ -40,6 +49,7 @@ func writeServeTestEnv(t *testing.T, listenAddr string) func(string) string {
 		"grafana":     map[string]any{"hmac_secret": "test-secret"},
 		"routes": []map[string]any{
 			{
+				"match":  map[string]string{"labels.alertname": "High CPU"},
 				"action": "spawn_agent",
 				"params": map[string]string{
 					"workspace":   "infra",
@@ -78,6 +88,32 @@ func freeTCPAddr(t *testing.T) string {
 		t.Fatalf("close listener: %v", err)
 	}
 	return addr
+}
+
+func discardLogger() *log.Logger {
+	return log.New(io.Discard, "", 0)
+}
+
+func hmacSHA256Hex(secret string, body []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func waitForSnapshot(t *testing.T, path string, desc string, cond func(snapshot.Snapshot) bool) snapshot.Snapshot {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		snap, err := snapshot.ReadFile(path)
+		if err == nil && cond(snap) {
+			return snap
+		}
+		lastErr = err
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s (last error: %v)", desc, lastErr)
+	return snapshot.Snapshot{}
 }
 
 func waitForTCPListener(t *testing.T, addr string, done <-chan error) {
@@ -278,7 +314,7 @@ func TestRunServeListenErrorReturnsError(t *testing.T) {
 	getenv := writeServeTestEnv(t, addr)
 	done := make(chan error, 1)
 	go func() {
-		done <- runServeContext(context.Background(), getenv)
+		done <- runServeContextWithLogger(context.Background(), getenv, discardLogger())
 	}()
 
 	select {
@@ -302,7 +338,7 @@ func TestRunServeContextCancelReturnsNil(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- runServeContext(ctx, getenv)
+		done <- runServeContextWithLogger(ctx, getenv, discardLogger())
 	}()
 
 	waitForTCPListener(t, addr, done)
@@ -315,6 +351,151 @@ func TestRunServeContextCancelReturnsNil(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("runServeContext() did not return after context cancellation")
+	}
+}
+
+func TestRunServeContextWritesSnapshotAndRecordOutcomes(t *testing.T) {
+	addr := freeTCPAddr(t)
+	getenv := writeServeTestEnv(t, addr)
+	snapshotPath := filepath.Join(getenv("HERDR_PLUGIN_STATE_DIR"), "runtime_state.json")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- runServeContextWithLogger(ctx, getenv, discardLogger())
+	}()
+
+	waitForTCPListener(t, addr, done)
+	snap := waitForSnapshot(t, snapshotPath, "initial runtime snapshot", func(snapshot.Snapshot) bool {
+		return true
+	})
+	if snap.Version != snapshot.Version {
+		t.Errorf("snapshot version = %d, want %d", snap.Version, snapshot.Version)
+	}
+	if len(snap.Triggers) != 1 {
+		t.Fatalf("len(trigger) = %d, want 1", len(snap.Triggers))
+	}
+	trig := snap.Triggers[0]
+	if trig.ID != "grafana" {
+		t.Errorf("trigger ID = %q, want %q", trig.ID, "grafana")
+	}
+	if trig.Name != "Grafana webhook" {
+		t.Errorf("trigger Name = %q, want %q", trig.Name, "Grafana webhook")
+	}
+	if trig.Kind != "webhook" {
+		t.Errorf("trigger Kind = %q, want %q", trig.Kind, "webhook")
+	}
+	wantEndpoint := "http://" + addr + "/webhooks/grafana"
+	if trig.Endpoint != wantEndpoint {
+		t.Errorf("trigger Endpoint = %q, want %q", trig.Endpoint, wantEndpoint)
+	}
+	if len(snap.Routes) != 1 {
+		t.Fatalf("len(routes) = %d, want 1", len(snap.Routes))
+	}
+	route := snap.Routes[0]
+	if len(route.Match) != 1 || route.Match["labels.alertname"] != "High CPU" {
+		t.Errorf("route Match = %#v, want labels.alertname=High CPU", route.Match)
+	}
+	if route.Action != "spawn_agent" {
+		t.Errorf("route Action = %q, want %q", route.Action, "spawn_agent")
+	}
+	var params map[string]string
+	if err := json.Unmarshal(route.Params, &params); err != nil {
+		t.Fatalf("json.Unmarshal(route.Params) error = %v", err)
+	}
+	if params["workspace"] != "infra" || params["prompt_file"] != "investigate.md" {
+		t.Errorf("route Params = %#v, want workspace=infra and prompt_file=investigate.md", params)
+	}
+	if len(snap.RecentEvents) != 0 {
+		t.Errorf("len(recent_events) = %d, want 0", len(snap.RecentEvents))
+	}
+
+	body := []byte(`{"status":"firing","alerts":[{"status":"firing","fingerprint":"fp-other","startsAt":"2026-01-02T03:04:05Z","labels":{"alertname":"Other"}}]}`)
+	req, err := http.NewRequest(http.MethodPost, "http://"+addr+"/webhooks/grafana", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("http.NewRequest() error = %v", err)
+	}
+	req.Header.Set("X-Grafana-Alerting-Signature", hmacSHA256Hex("test-secret", body))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("webhook request error = %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if err := resp.Body.Close(); err != nil {
+		t.Fatalf("close response body: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("webhook status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	snap = waitForSnapshot(t, snapshotPath, "recent event outcome", func(s snapshot.Snapshot) bool {
+		return len(s.RecentEvents) >= 1
+	})
+	if len(snap.RecentEvents) != 1 {
+		t.Fatalf("len(recent_events) = %d, want 1", len(snap.RecentEvents))
+	}
+	ev := snap.RecentEvents[0]
+	if ev.Outcome != engine.OutcomeUnmatched {
+		t.Errorf("event Outcome = %q, want %q", ev.Outcome, engine.OutcomeUnmatched)
+	}
+	if ev.TriggerID != "grafana" {
+		t.Errorf("event TriggerID = %q, want %q", ev.TriggerID, "grafana")
+	}
+	if ev.Source != "grafana" {
+		t.Errorf("event Source = %q, want %q", ev.Source, "grafana")
+	}
+	if ev.Kind != "alert.firing" {
+		t.Errorf("event Kind = %q, want %q", ev.Kind, "alert.firing")
+	}
+	if ev.EventID != "fp-other:2026-01-02T03:04:05Z" {
+		t.Errorf("event EventID = %q, want %q", ev.EventID, "fp-other:2026-01-02T03:04:05Z")
+	}
+	if ev.Route != nil {
+		t.Errorf("event Route = %v, want nil", *ev.Route)
+	}
+	if ev.Action != "" {
+		t.Errorf("event Action = %q, want empty", ev.Action)
+	}
+	if snap.Triggers[0].LastTriggeredAt == nil {
+		t.Error("trigger LastTriggeredAt = nil, want non-nil")
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("runServeContextWithLogger() after cancel error = %v, want nil", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("runServeContextWithLogger() did not return after context cancellation")
+	}
+}
+
+func TestRunServeContextSnapshotWriteFailureDoesNotFailStartup(t *testing.T) {
+	addr := freeTCPAddr(t)
+	getenv := writeServeTestEnv(t, addr)
+	snapshotPath := filepath.Join(getenv("HERDR_PLUGIN_STATE_DIR"), "runtime_state.json")
+	if err := os.Mkdir(snapshotPath, 0o700); err != nil {
+		t.Fatalf("Mkdir(%s) error = %v", snapshotPath, err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- runServeContextWithLogger(ctx, getenv, discardLogger())
+	}()
+
+	waitForTCPListener(t, addr, done)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("runServeContextWithLogger() after cancel error = %v, want nil", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("runServeContextWithLogger() did not return after context cancellation")
 	}
 }
 

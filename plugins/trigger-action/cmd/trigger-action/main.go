@@ -22,6 +22,7 @@ import (
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/prompt"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/router"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/service"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/snapshot"
 	"github.com/Anton-beep/my-herdr-plugins/shared/executil"
 )
 
@@ -124,6 +125,15 @@ func runServe(getenv func(string) string) error {
 // runServeContext runs the service until parent is canceled or the trigger or
 // watchdog stops.
 func runServeContext(parent context.Context, getenv func(string) string) error {
+	return runServeContextWithLogger(parent, getenv, log.Default())
+}
+
+// runServeContextWithLogger runs the service with logger for trigger, engine,
+// and runtime snapshot output.
+func runServeContextWithLogger(parent context.Context, getenv func(string) string, logger *log.Logger) error {
+	if logger == nil {
+		logger = log.Default()
+	}
 	configDir, err := requireEnv(getenv, "HERDR_PLUGIN_CONFIG_DIR")
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
@@ -161,20 +171,29 @@ func runServeContext(parent context.Context, getenv func(string) string) error {
 		return err
 	}
 
-	logger := log.Default()
-
 	actionBaseCtx, cancelActions := context.WithCancel(context.Background())
 	defer cancelActions()
 
 	runCtx, cancelRun := context.WithCancel(parent)
 	defer cancelRun()
 
-	eng := engine.New(route, registry, store, actionBaseCtx, logger)
 	trig := grafana.NewTrigger(cfg, logger)
+	snapStore := snapshot.Open(
+		filepath.Join(stateDir, "runtime_state.json"),
+		[]snapshot.Trigger{trig.Descriptor()},
+		snapshot.RoutesFromConfig(cfg.Routes),
+		snapshot.Options{Now: time.Now, Logger: logger},
+	)
+	snapStore.Start()
+	defer snapStore.Close()
+
+	eng := engine.New(route, registry, store, actionBaseCtx, logger)
+	eng.SetObserver(snapStore)
+	handle := snapStore.Handler(trig.Name(), eng.HandleEvents)
 	watchdog := service.Watchdog{SocketPath: socketPath}
 
 	return coordinateServe(runCtx, cancelRun, cancelActions,
-		func(ctx context.Context) error { return trig.Run(ctx, eng.HandleEvents) },
+		func(ctx context.Context) error { return trig.Run(ctx, handle) },
 		func(ctx context.Context) error { return watchdog.Run(ctx) },
 	)
 }

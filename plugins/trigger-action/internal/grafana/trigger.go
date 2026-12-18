@@ -11,6 +11,7 @@ import (
 
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/config"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/herdr"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/snapshot"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/trigger"
 )
 
@@ -53,6 +54,16 @@ func NewTrigger(cfg config.Config, logger *log.Logger) *Trigger {
 // Name returns the trigger name.
 func (t *Trigger) Name() string {
 	return "grafana"
+}
+
+// Descriptor returns the runtime snapshot metadata for this webhook trigger.
+func (t *Trigger) Descriptor() snapshot.Trigger {
+	return snapshot.Trigger{
+		ID:       t.Name(),
+		Name:     "Grafana webhook",
+		Kind:     "webhook",
+		Endpoint: "http://" + t.Addr + t.Path,
+	}
 }
 
 func (t *Trigger) logger() *log.Logger {

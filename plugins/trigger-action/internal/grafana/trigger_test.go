@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/config"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/event"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/herdr"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/snapshot"
 )
 
 const triggerTestPath = "/webhooks/grafana"
@@ -417,6 +419,23 @@ func TestHandlerTimestampHeaderVerification(t *testing.T) {
 	}
 	if stub.callCount() != 1 {
 		t.Fatalf("handle calls = %d, want 1", stub.callCount())
+	}
+}
+
+func TestDescriptor(t *testing.T) {
+	cfg := triggerTestConfig()
+	cfg.ListenAddr = "127.0.0.1:8787"
+	cfg.WebhookPath = "/webhooks/custom"
+
+	got := NewTrigger(cfg, nil).Descriptor()
+	want := snapshot.Trigger{
+		ID:       "grafana",
+		Name:     "Grafana webhook",
+		Kind:     "webhook",
+		Endpoint: "http://127.0.0.1:8787/webhooks/custom",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Descriptor() = %#v, want %#v", got, want)
 	}
 }
 
