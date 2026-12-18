@@ -3,6 +3,12 @@
 trigger_action_plugin_id: "my-herdr-plugins.trigger-action"
 trigger_action_systemd_user_dir: "{{ (lookup('env', 'XDG_CONFIG_HOME') or (lookup('env', 'HOME') ~ '/.config')) }}/systemd/user"
 trigger_action_routes:
+  - match:
+      labels.alertname: "One account reached 50 SSH/RTSP destinations in 1h"
+    action: "ignore"
+  - match:
+      labels.alertname: "One account reached 200 SSH/RTSP destinations in 1h"
+    action: "ignore"
   - match: {}
     action: "spawn_agent"
     params:

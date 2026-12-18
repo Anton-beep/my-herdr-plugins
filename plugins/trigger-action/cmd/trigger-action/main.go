@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/action"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/action/ignore"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/action/spawnagent"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/config"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/dedupe"
@@ -164,7 +165,7 @@ func runServeContextWithLogger(parent context.Context, getenv func(string) strin
 	prompts := prompt.NewStore(filepath.Join(configDir, "prompts"))
 	client := herdr.NewClient(herdrBin)
 	spawnAction := spawnagent.New(client, prompts)
-	registry := action.NewRegistry(spawnAction)
+	registry := action.NewRegistry(spawnAction, ignore.New())
 
 	route, err := router.New(cfg.Routes, registry)
 	if err != nil {

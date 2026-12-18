@@ -137,7 +137,7 @@ The snapshot store is constructed after config, prompt, router, and dedupe valid
 
 ## Scenario 5: Grafana webhook to engine to `spawn_agent`
 
-Grafana sends a signed alert webhook. The trigger verifies the signature, parses firing alerts into normalized events, and the engine processes the batch serially before returning an HTTP status.
+Grafana sends a signed alert webhook. The trigger verifies the signature, parses firing alerts into normalized events, and the engine processes the batch serially before returning an HTTP status. For a route selecting the no-op `ignore` action, preparation and execution return without side effects, the dedupe key is still recorded, and no Herdr CLI calls occur.
 
 ```mermaid
 sequenceDiagram

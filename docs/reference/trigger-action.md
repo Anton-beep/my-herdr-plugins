@@ -1,6 +1,6 @@
 # Trigger Action Reference
 
-This reference lists the manifest, subcommands, environment variables, config keys, route matching, template fields, prompt files, HMAC webhook behavior, deduplication state, runtime snapshot, TUI panel, `spawn_agent` action, engine and service lifecycle, systemd unit, Ansible variables, and error behavior of the `trigger-action` plugin.
+This reference lists the manifest, subcommands, environment variables, config keys, route matching, template fields, prompt files, HMAC webhook behavior, deduplication state, runtime snapshot, TUI panel, `ignore` and `spawn_agent` actions, engine and service lifecycle, systemd unit, Ansible variables, and error behavior of the `trigger-action` plugin.
 
 ## Plugin manifest
 
@@ -10,7 +10,7 @@ Manifest path: `plugins/trigger-action/herdr-plugin.toml`.
 |-------|-------|
 | `id` | `my-herdr-plugins.trigger-action` |
 | `name` | `Trigger Action` |
-| `version` | `0.1.0` |
+| `version` | `0.2.0` |
 | `min_herdr_version` | `0.9.5` |
 | `description` | `Run configurable actions in Herdr from external triggers.` |
 | `platforms` | `["linux"]` |
@@ -77,10 +77,10 @@ Path: `$HERDR_PLUGIN_CONFIG_DIR/config.json`. The service reads it once at start
 | `grafana.timestamp_max_skew_seconds` | Integer | No | `300` | Used as seconds of allowed absolute clock skew when `timestamp_header` is set. The value `0` is replaced by `300`; negative values are rejected at config load. |
 | `routes` | Array | Yes | None | Must contain at least one route. |
 | `routes[i].match` | Object of string to string | No | Empty | Dotted field paths to exact string values. Empty keys are rejected. Omitted or `{}` is a catch-all. |
-| `routes[i].action` | String | Yes | None | Must be non-empty and registered; currently only `spawn_agent`. |
+| `routes[i].action` | String | Yes | None | Must be non-empty and registered: `spawn_agent` or `ignore`. |
 | `routes[i].params` | JSON object | Depends on action | None | Passed to the action. Validated at startup by the action. |
 
-At startup, `router.New` validates every route: the action must be registered, and `action.Validate(params)` must accept the raw params. For `spawn_agent`, startup validation checks non-empty JSON with no unknown fields, required non-empty parameters, compilable Go templates, and loadable and compilable prompt files. Any failure prevents `serve` from starting.
+At startup, `router.New` validates every route: the action must be registered, and `action.Validate(params)` must accept the raw params. For `spawn_agent`, startup validation checks non-empty JSON with no unknown fields, required non-empty parameters, compilable Go templates, and loadable and compilable prompt files. For `ignore`, startup validation accepts omitted, `null`, or `{}` params and rejects any other value. Any failure prevents `serve` from starting.
 
 ## Route matching and template fields
 
@@ -199,6 +199,10 @@ Example snapshot:
   ],
   "routes": [
     {
+      "match": {"labels.alertname": "One account reached 50 SSH/RTSP destinations in 1h"},
+      "action": "ignore"
+    },
+    {
       "match": {"labels.alertname": "High CPU usage"},
       "action": "spawn_agent",
       "params": {
@@ -286,9 +290,13 @@ Snapshot load errors never exit the panel; it stays interactive and keeps pollin
 
 The root module records `charm.land/bubbletea/v2 v2.4.1`, `charm.land/lipgloss/v2 v2.1.1`, `charm.land/bubbles/v2 v2.2.2`, their transitive modules, and `github.com/charmbracelet/colorprofile` in `go.mod`/`go.sum`. Only `internal/panel` and the panel wiring in `cmd/trigger-action` import this stack; all other trigger-action packages and `shared/` import only the Go standard library plus repository packages. The three TUI modules use `charm.land/...` module paths, not redirecting `github.com/charmbracelet/...` paths. No cgo, nested `go.mod`/`go.sum`, or `vendor/` directory is added. [ADR-0009](../decisions/0009-observe-trigger-action-with-snapshot-and-tui-panel.md) records the approved exception.
 
+## `ignore` action
+
+`ignore` accepts no params: omit `params`, set it to `null`, or set it to `{}`. Any other value, including an object with fields, fails startup validation. `Prepare` returns no prepared value and `Execute` performs no Herdr call. A matched alert is accepted with HTTP `200`, its dedupe key is recorded on success like other successful actions, and the runtime snapshot records the zero-based route and action `ignore` with outcome `succeeded`. Put exact-match `ignore` routes before a catch-all route to suppress specific alerts without spawning agents. Route matching is exact, so changes to an alert rule title require updating the route's `labels.alertname` value.
+
 ## `spawn_agent` action
 
-`spawn_agent` is the only registered action and is configured in a route's `params`.
+`spawn_agent` is configured in a route's `params`.
 
 | Param | Type | Required | Templated | Rules |
 |-------|------|----------|-----------|-------|
@@ -346,7 +354,7 @@ Run Ansible commands from `ansible/`, which uses `ansible/ansible.cfg` with `inv
 | File or variable | Type or source | Required or default | Rules and rendered result |
 |------------------|----------------|---------------------|--------------------------|
 | `vault_grafana_webhook_hmac_secret` | `ansible/group_vars/all/vault.yml` (encrypted) | Required; vault placeholder is empty | Must be non-empty after trimming and string coercion before the playbook calls Herdr. Rendered into `grafana.hmac_secret`. Never stored in `trigger-action.yml` or committed in plaintext. |
-| `trigger_action_routes` | `ansible/group_vars/all/trigger-action.yml` | Required; default contains one catch-all `spawn_agent` route | Must contain at least one route and is rendered into `routes`. The default route uses workspace `opal-vpn`, cwd `/home/usr/1progr/1MY/opal-vpn`, agent kind `pi`, and prompt file `investigate-generic.md`. |
+| `trigger_action_routes` | `ansible/group_vars/all/trigger-action.yml` | Required; default contains two `ignore` routes for the opal-vpn scan-cardinality alert titles followed by a catch-all `spawn_agent` route | Must contain at least one route and is rendered into `routes`. The default catch-all route uses workspace `opal-vpn`, cwd `/home/usr/1progr/1MY/opal-vpn`, agent kind `pi`, and prompt file `investigate-generic.md`. |
 | `herdr_bin` | `ansible/group_vars/all/vars.yml` (plaintext) | Default `herdr` | Invoked as `{{ herdr_bin }} plugin config-dir my-herdr-plugins.trigger-action` to locate the config directory; override with `-e herdr_bin=...` for temporary test executables. |
 | `trigger_action_plugin_id` | `ansible/group_vars/all/trigger-action.yml` | `my-herdr-plugins.trigger-action` | Plugin id used in config-dir lookup and the systemd unit launcher path. |
 | `trigger_action_systemd_user_dir` | `ansible/group_vars/all/trigger-action.yml` | `{{ (lookup('env', 'XDG_CONFIG_HOME') or (lookup('env', 'HOME') ~ '/.config')) }}/systemd/user` | Destination directory for the unit file; created with mode `0700`. |

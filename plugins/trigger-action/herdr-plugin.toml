@@ -1,6 +1,6 @@
 id = "my-herdr-plugins.trigger-action"
 name = "Trigger Action"
-version = "0.1.0"
+version = "0.2.0"
 min_herdr_version = "0.9.5"
 description = "Run configurable actions in Herdr from external triggers."
 platforms = ["linux"]

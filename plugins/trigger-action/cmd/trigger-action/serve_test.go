@@ -128,7 +128,12 @@ func waitForTCPListener(t *testing.T, addr string, done <-chan error) {
 		conn, err := net.DialTimeout("tcp", addr, 50*time.Millisecond)
 		if err == nil {
 			_ = conn.Close()
-			return
+			time.Sleep(10 * time.Millisecond)
+			conn, err = net.DialTimeout("tcp", addr, 50*time.Millisecond)
+			if err == nil {
+				_ = conn.Close()
+				return
+			}
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -466,6 +471,138 @@ func TestRunServeContextWritesSnapshotAndRecordOutcomes(t *testing.T) {
 	case err := <-done:
 		if err != nil {
 			t.Fatalf("runServeContextWithLogger() after cancel error = %v, want nil", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("runServeContextWithLogger() did not return after context cancellation")
+	}
+}
+
+func TestRunServeContextIgnoreRoutesSkipSpawnAgent(t *testing.T) {
+	addr := freeTCPAddr(t)
+	configDir := t.TempDir()
+	stateDir := t.TempDir()
+	socketPath := filepath.Join(t.TempDir(), "herdr.sock")
+	cwd := t.TempDir()
+	herdrBin := filepath.Join(t.TempDir(), "herdr-must-not-run")
+
+	promptsDir := filepath.Join(configDir, "prompts")
+	if err := os.MkdirAll(promptsDir, 0o700); err != nil {
+		t.Fatalf("create prompts dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(promptsDir, "investigate.md"), []byte("Investigate {{ .labels.alertname }}"), 0o600); err != nil {
+		t.Fatalf("write prompt: %v", err)
+	}
+
+	routes := []map[string]any{
+		{
+			"match":  map[string]string{"labels.alertname": "One account reached 50 SSH/RTSP destinations in 1h"},
+			"action": "ignore",
+		},
+		{
+			"match":  map[string]string{"labels.alertname": "One account reached 200 SSH/RTSP destinations in 1h"},
+			"action": "ignore",
+		},
+		{
+			"match":  map[string]string{},
+			"action": "spawn_agent",
+			"params": map[string]string{
+				"workspace":   "infra",
+				"cwd":         cwd,
+				"agent_kind":  "pi",
+				"prompt_file": "investigate.md",
+			},
+		},
+	}
+	cfg := map[string]any{
+		"listen_addr": addr,
+		"grafana":     map[string]any{"hmac_secret": "test-secret"},
+		"routes":      routes,
+	}
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("marshal config: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "config.json"), data, 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	env := map[string]string{
+		"HERDR_PLUGIN_CONFIG_DIR": configDir,
+		"HERDR_PLUGIN_STATE_DIR":  stateDir,
+		"HERDR_SOCKET_PATH":       socketPath,
+		"HERDR_BIN_PATH":          herdrBin,
+	}
+	getenv := func(name string) string { return env[name] }
+	snapshotPath := filepath.Join(stateDir, "runtime_state.json")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- runServeContextWithLogger(ctx, getenv, discardLogger())
+	}()
+
+	waitForTCPListener(t, addr, done)
+	select {
+	case err := <-done:
+		t.Fatalf("runServeContextWithLogger() returned before snapshot: %v", err)
+	default:
+	}
+	waitForSnapshot(t, snapshotPath, "initial runtime snapshot", func(snapshot.Snapshot) bool { return true })
+
+	body := []byte(`{"status":"firing","alerts":[{"status":"firing","fingerprint":"fp-warn","startsAt":"2026-01-02T03:04:05Z","labels":{"alertname":"One account reached 50 SSH/RTSP destinations in 1h"}},{"status":"firing","fingerprint":"fp-crit","startsAt":"2026-01-02T03:04:05Z","labels":{"alertname":"One account reached 200 SSH/RTSP destinations in 1h"}}]}`)
+	req, err := http.NewRequest(http.MethodPost, "http://"+addr+"/webhooks/grafana", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("http.NewRequest() error = %v", err)
+	}
+	req.Header.Set("X-Grafana-Alerting-Signature", hmacSHA256Hex("test-secret", body))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("webhook request error = %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if err := resp.Body.Close(); err != nil {
+		t.Fatalf("close response body: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("webhook status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	snap := waitForSnapshot(t, snapshotPath, "ignored alert outcomes", func(s snapshot.Snapshot) bool {
+		return len(s.RecentEvents) >= 2
+	})
+	wantEvents := map[string]int{
+		"fp-warn:2026-01-02T03:04:05Z": 0,
+		"fp-crit:2026-01-02T03:04:05Z": 1,
+	}
+	for _, ev := range snap.RecentEvents {
+		wantRoute, ok := wantEvents[ev.EventID]
+		if !ok {
+			t.Fatalf("unexpected recent event id %q", ev.EventID)
+		}
+		if ev.Outcome != engine.OutcomeSucceeded {
+			t.Errorf("event %q Outcome = %q, want %q", ev.EventID, ev.Outcome, engine.OutcomeSucceeded)
+		}
+		if ev.Action != "ignore" {
+			t.Errorf("event %q Action = %q, want %q", ev.EventID, ev.Action, "ignore")
+		}
+		if ev.Route == nil || *ev.Route != wantRoute {
+			t.Errorf("event %q Route = %v, want %d", ev.EventID, ev.Route, wantRoute)
+		}
+		if ev.Error != "" {
+			t.Errorf("event %q Error = %q, want empty", ev.EventID, ev.Error)
+		}
+		delete(wantEvents, ev.EventID)
+	}
+	if len(wantEvents) != 0 {
+		t.Errorf("missing recent events: %#v", wantEvents)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("runServeContextWithLogger() error = %v, want nil", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("runServeContextWithLogger() did not return after context cancellation")

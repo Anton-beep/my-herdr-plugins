@@ -1,6 +1,6 @@
 # Trigger Action
 
-Herdr plugin (`my-herdr-plugins.trigger-action`) that receives signed Grafana alert webhooks, matches firing alerts against ordered routes, and spawns a coding agent in a configured Herdr workspace and working directory with a rendered prompt file.
+Herdr plugin (`my-herdr-plugins.trigger-action`) that receives signed Grafana alert webhooks, matches firing alerts against ordered routes, and either spawns a coding agent in a configured Herdr workspace and working directory with a rendered prompt file or ignores the alert without side effects.
 
 The webhook engine runs in a systemd user service. Herdr's plugin startup hook writes a stable launcher and restarts `herdr-trigger-action-plugin.service`, the engine exits when the default Herdr session's socket disappears, and a read-only TUI panel in a Herdr plugin pane displays the service's runtime snapshot. Only Linux and the default Herdr session are supported.
 
@@ -9,7 +9,7 @@ The webhook engine runs in a systemd user service. Herdr's plugin startup hook w
 - The manifest declares one startup hook, `["./bin/trigger-action", "ensure-service"]`, and one `[[panes]]` entrypoint `triggers` (`["./bin/trigger-action", "panel"]`, default placement `overlay`). It declares no events or actions.
 - Grafana sends `POST` requests to `http://<listen_addr><webhook_path>` with an HMAC-SHA256 signature over the raw request body.
 - The service verifies the signature, parses firing alerts, ignores resolved alerts, deduplicates episodes in a persistent state file, and evaluates routes in order.
-- The first matching route runs `spawn_agent`, which finds or creates a Herdr workspace by label, opens a tab at the configured `cwd`, starts an agent, and submits the rendered prompt file.
+- The first matching route runs its configured action: `spawn_agent` finds or creates a Herdr workspace by label, opens a tab at the configured `cwd`, starts an agent, and submits the rendered prompt file; `ignore` accepts the alert without running any action or Herdr side effect.
 - The service owns `$HERDR_PLUGIN_STATE_DIR/runtime_state.json`, a version 1 snapshot written atomically with mode `0600` containing active triggers, ordered routes, and the newest 20 event outcomes, updated on trigger activity, event outcomes, and a 5-second heartbeat. The `panel` subcommand reads only that snapshot and requires only `HERDR_PLUGIN_STATE_DIR`.
 - Prompt files and non-secret route settings are deployed by Ansible; the prompt files remain Go templates rendered by the service at request time. The HMAC secret is stored only in Ansible Vault.
 
@@ -43,6 +43,12 @@ Run Ansible commands from the repository's `ansible/` directory. The playbook re
 
    ```yaml
    trigger_action_routes:
+     - match:
+         labels.alertname: "One account reached 50 SSH/RTSP destinations in 1h"
+       action: "ignore"
+     - match:
+         labels.alertname: "One account reached 200 SSH/RTSP destinations in 1h"
+       action: "ignore"
      - match: {}
        action: "spawn_agent"
        params:
@@ -51,6 +57,8 @@ Run Ansible commands from the repository's `ansible/` directory. The playbook re
          agent_kind: "pi"
          prompt_file: "investigate-generic.md"
    ```
+
+   The default routes ignore the two opal-vpn scan-cardinality alert titles before the catch-all spawns an agent for every other firing alert.
 
    Single-use runtime defaults are hardcoded in `ansible/templates/trigger-action-config.json.j2`: `listen_addr` (`10.44.0.12:8787`), `webhook_path` (`/webhooks/grafana`), `grafana.signature_header` (`X-Grafana-Alerting-Signature`), `grafana.timestamp_header` (empty), and `grafana.timestamp_max_skew_seconds` (`300`). Edit that template to change them. The service unit's launcher path is computed in `ansible/templates/herdr-trigger-action-plugin.service.j2`.
 
@@ -202,7 +210,7 @@ Route objects contain:
 | Field | Type | Required | Behavior |
 |-------|------|----------|----------|
 | `match` | Object of string to string | No | Dotted event field paths mapped to exact string values. Every entry must match. Omitted or `{}` is a catch-all for firing alerts not matched earlier. |
-| `action` | String | Yes | Registered action name; currently only `spawn_agent`. An unknown action fails startup. |
+| `action` | String | Yes | Registered action name: `spawn_agent` or `ignore`. An unknown action fails startup. |
 | `params` | JSON object | Depends on action | Passed to the action. For `spawn_agent`, unknown fields and missing required fields fail startup route validation. |
 
 Example configuration shape:
@@ -218,6 +226,10 @@ Example configuration shape:
     "timestamp_max_skew_seconds": 300
   },
   "routes": [
+    {
+      "match": {"labels.alertname": "One account reached 50 SSH/RTSP destinations in 1h"},
+      "action": "ignore"
+    },
     {
       "match": {"labels.alertname": "High CPU usage"},
       "action": "spawn_agent",
@@ -266,6 +278,12 @@ Dashboard: {{ .dashboardURL }}
 ```
 
 Supported top-level fields are `labels`, `annotations`, `values`, `fingerprint`, `startsAt`, `endsAt`, `status`, `generatorURL`, `dashboardURL`, `panelURL`, `silenceURL`, `imageURL`, `receiver`, `orgID`, `orgId`, `groupLabels`, `commonLabels`, `commonAnnotations`, `externalURL`, `title`, `message`, `version`, `groupKey`, `truncatedAlerts`, and `state`. See the [Reference](../../docs/reference/trigger-action.md#route-matching-and-template-fields) for types and normalization.
+
+## ignore action
+
+`ignore` accepts no params: omit `params`, set it to `null`, or set it to `{}`. Any other value, including an object with fields, fails startup validation. `Prepare` returns no prepared value and `Execute` performs no Herdr call. A matched alert is accepted with HTTP 200, its dedupe key is recorded on success like other successful actions, and the panel records the zero-based route and action `ignore` with outcome `succeeded`.
+
+Put exact-match `ignore` routes before a catch-all route to suppress specific alerts. Route matching is exact, so if an alert rule title changes (for example, when a threshold changes), update the route's `labels.alertname` value too.
 
 ## spawn_agent action
 
@@ -324,6 +342,7 @@ For a batch of firing alerts, all alerts are parsed, dedupe-checked, routed, and
 | Herdr startup hook reports `systemctl` failure | The systemd user unit is not installed. Run the playbook from `ansible/` and verify the unit exists at `$XDG_CONFIG_HOME/systemd/user/herdr-trigger-action-plugin.service` (default `~/.config/systemd/user/herdr-trigger-action-plugin.service`). |
 | No service starts after Ansible | Ansible installs but does not enable or start the unit. Start or restart Herdr so the startup hook runs `ensure-service`, or run `systemctl --user restart herdr-trigger-action-plugin.service` after the launcher has been written by a startup hook. |
 | Config or prompt edits have no effect | `serve` loads config and prompt templates once at startup. Restart Herdr or run `systemctl --user restart herdr-trigger-action-plugin.service`. |
+| An `ignore` route does not suppress an alert | Routes match `labels.alertname` exactly and the first matching route wins. Check the alert's actual rule title and the route order; update the match if the opal-vpn threshold or title changed. |
 | Dedupe state is corrupt | Startup fails with the state path in the error. Move or remove `$HERDR_PLUGIN_STATE_DIR/grafana_dedupe.json`, then restart; removing it clears dedupe history. |
 | Panel shows `no runtime snapshot yet` | `serve` has not written `$HERDR_PLUGIN_STATE_DIR/runtime_state.json` yet, or the service failed startup. Check `journalctl --user -u herdr-trigger-action-plugin.service`, fix the startup error, and start or restart Herdr or the service. The panel keeps polling and clears once a valid snapshot appears. |
 | Panel shows a snapshot error frame or banner | `runtime_state.json` is missing, corrupt, has an unsupported version, or cannot be read. The panel keeps the last valid snapshot visible with a banner and keeps polling. Check the service log for `write runtime snapshot` errors and restart the service to write a fresh snapshot. |
@@ -338,7 +357,7 @@ Triggers, routing, actions, and event handling are separate packages; the bounda
 - **Event** (`internal/event`): normalized `Event{Source, Kind, ID, Fields}`. An optional `ID` forms the dedupe key `<source>:<id>`; an empty `ID` disables dedupe for that event.
 - **Trigger** (`internal/trigger`): implement `Name() string` and `Run(ctx context.Context, handle trigger.Handler) error`. `handle` receives a batch of events; the Grafana HTTP trigger is the first implementation and exposes a `snapshot.Trigger` descriptor with optional `schedule` and `next_check` fields for future scheduled triggers. To add another source, implement the interface, supply its descriptor to `snapshot.Open`, wrap its handler with `snapshot.Store.Handler` to record `last_triggered_at` for non-empty batches, and start it next to the Grafana trigger in `runServe`.
 - **Router** (`internal/router`): maps an event to at most one `Invocation{Action, Params, RouteIndex}` using ordered config routes and exact dotted-path matches, where `RouteIndex` is the zero-based index of the first matching route. A future decision model can replace the routing stage in the engine wiring without changing triggers or actions.
-- **Action** (`internal/action`): implement `Name() string`, `Validate(params json.RawMessage) error`, `Prepare(req action.Request) (action.Prepared, error)`, and `Execute(ctx context.Context, prepared action.Prepared) error`. Register the action with `action.NewRegistry` in `runServe`; route config references it by `Name`. `Validate` runs at startup for every route; `Prepare` must finish all validation and rendering before `Execute` performs side effects. The panel renders `spawn_agent` params in a fixed order and other actions as pretty-printed JSON.
+- **Action** (`internal/action`): implement `Name() string`, `Validate(params json.RawMessage) error`, `Prepare(req action.Request) (action.Prepared, error)`, and `Execute(ctx context.Context, prepared action.Prepared) error`. Register the action with `action.NewRegistry` in `runServe`; route config references it by `Name`. `Validate` runs at startup for every route; `Prepare` must finish all validation and rendering before `Execute` performs side effects. `spawn_agent` and `ignore` are registered by default. The panel renders `spawn_agent` params in a fixed order and other actions as pretty-printed JSON.
 - **Engine** (`internal/engine`): serializes batches with one mutex, checks dedupe, routes, prepares all events before executing any action, executes in order, records dedupe keys on success, and bounds each action to 90 seconds on a base context detached from the request. It accepts an optional `Observer` (`SetObserver`; `Observation{Event, RouteIndex, Action, Outcome, Err}` in `internal/engine/observer.go`) that receives `duplicate`, `unmatched`, `succeeded`, or `failed` outcomes with route and action attribution only for route-selected outcomes. A nil observer preserves existing behavior, and observer failures are logged and swallowed.
 - **Runtime snapshot** (`internal/snapshot`): defines version 1 `Snapshot`, `Trigger`, `Route`, and `RecentEvent`; `Store` owns `runtime_state.json`, writes atomically with mode `0600`, implements `engine.Observer` with the newest 20 outcomes and sanitized errors, and wraps trigger handlers to record `last_triggered_at` only for non-empty event batches. `ReadFile` validates version `1` for the panel.
 

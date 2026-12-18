@@ -1,6 +1,6 @@
 # Configure Trigger Action
 
-This guide shows you how to configure the `trigger-action` plugin so Grafana can deliver signed alert webhooks to a local systemd user service that spawns coding agents in Herdr. It covers storing the HMAC secret in Ansible Vault, creating prompt files, editing non-secret routes, running the Ansible playbook, configuring the Grafana contact point, starting the service through Herdr, and opening the read-only TUI panel.
+This guide shows you how to configure the `trigger-action` plugin so Grafana can deliver signed alert webhooks to a local systemd user service that spawns coding agents in Herdr or ignores selected alerts. It covers storing the HMAC secret in Ansible Vault, creating prompt files, editing non-secret routes, running the Ansible playbook, configuring the Grafana contact point, starting the service through Herdr, and opening the read-only TUI panel.
 
 ## Prerequisites
 
@@ -31,7 +31,7 @@ This guide shows you how to configure the `trigger-action` plugin so Grafana can
 
 3. Edit the non-secret variables in `group_vars/all/trigger-action.yml` (relative to `ansible/`) for your machine:
 
-   - `trigger_action_routes` is the ordered route list. Each route has `match`, `action`, and `params`. Put specific label-matching routes before a catch-all route (`match: {}` or omitted `match`), because routes are evaluated in order and the first match wins.
+   - `trigger_action_routes` is the ordered route list. Each route has `match`, `action`, and optional `params`. Put specific label-matching routes before a catch-all route (`match: {}` or omitted `match`), because routes are evaluated in order and the first match wins. Use `action: "ignore"` with no params to accept matching alerts without spawning an agent; the default configuration has two ignore routes matching the opal-vpn scan-cardinality alert titles before the catch-all spawn route.
    - `trigger_action_systemd_user_dir` is the systemd user unit directory.
    - `trigger_action_plugin_id` is the plugin id used for config discovery and the launcher path.
 
@@ -115,4 +115,4 @@ This guide shows you how to configure the `trigger-action` plugin so Grafana can
 
 Do not test playbook changes against your real Herdr configuration or real systemd user state. Use temporary config and state directories, a fake `herdr_bin` that prints a temporary config directory, a fake `systemctl` executable ahead of `PATH`, and a temporary unit destination. The playbook's `trigger_action_systemd_user_dir` variable overrides the unit destination, and `HOME`/`XDG_*` determine the state directory. Remove temporary directories after stopping the test service.
 
-See the [Trigger Action Reference](../reference/trigger-action.md) for the exact config keys, route matching, template fields, prompt resolution, HMAC behavior, status codes, dedupe state, runtime snapshot schema, TUI panel keybindings and failure states, spawn_agent parameters, and Ansible variables.
+See the [Trigger Action Reference](../reference/trigger-action.md) for the exact config keys, route matching, template fields, prompt resolution, HMAC behavior, status codes, dedupe state, runtime snapshot schema, TUI panel keybindings and failure states, `spawn_agent` and `ignore` actions, and Ansible variables.
