@@ -17,7 +17,21 @@ const (
 	wideMinWidth    = 100
 	refreshInterval = time.Second
 	tabCount        = 3
+
+	baseChromeRows        = 4 // header, tab bar, separator, footer
+	minBodyRowsWithBanner = 5 // list box with one row plus an empty detail box
+	paneBorderSize        = 1
+	panePaddingX          = 1
 )
+
+// paneInnerWidth returns the content width inside a bordered, padded pane.
+func paneInnerWidth(width int) int {
+	inner := width - 2*paneBorderSize - 2*panePaddingX
+	if inner < 0 {
+		return 0
+	}
+	return inner
+}
 
 // Options configures a Model with injected data, time, theme, and color
 // profile dependencies.
@@ -64,6 +78,7 @@ type layout struct {
 	detailWidth      int
 	listRows         int
 	detailRows       int
+	bodyRows         int
 	stackedSeparator bool
 }
 
@@ -270,11 +285,12 @@ func (m Model) detailPageSize() int {
 }
 
 func (m Model) maxDetailTop() int {
-	rows := m.layout().detailRows
+	l := m.layout()
+	rows := l.detailRows
 	if rows < 1 {
 		rows = 1
 	}
-	lines := m.detailLines()
+	lines := m.detailVisualLinesForTab(m.activeTab, m.selected[m.activeTab], l)
 	if len(lines) <= rows {
 		return 0
 	}
@@ -323,7 +339,7 @@ func (m *Model) clampOffsets() {
 		if detailRows < 1 {
 			detailRows = 1
 		}
-		lines := m.detailLinesForTab(tab, m.selected[tab])
+		lines := m.detailVisualLinesForTab(tab, m.selected[tab], l)
 		maxTop := len(lines) - detailRows
 		if maxTop < 0 {
 			maxTop = 0
@@ -342,11 +358,12 @@ func (m Model) layout() layout {
 		return layout{tooSmall: true}
 	}
 	l := layout{wide: m.width >= wideMinWidth}
-	chrome := 4 + len(m.bannerLines())
+	chrome := baseChromeRows + len(m.bannerLines())
 	bodyHeight := m.height - chrome
 	if bodyHeight < 0 {
 		bodyHeight = 0
 	}
+	l.bodyRows = bodyHeight
 	if l.wide {
 		l.listWidth = m.width / 3
 		l.detailWidth = m.width - l.listWidth
@@ -396,8 +413,22 @@ func (m Model) listLenFor(tab Tab) int {
 	}
 }
 
-func (m Model) detailLines() []string {
-	return m.detailLinesForTab(m.activeTab, m.selected[m.activeTab])
+// detailVisualLinesForTab returns the detail lines wrapped to the detail pane
+// width for the current layout; scrolling operates on these visual lines.
+func (m Model) detailVisualLinesForTab(tab Tab, index int, l layout) []string {
+	raw := m.detailLinesForTab(tab, index)
+	if len(raw) == 0 {
+		return nil
+	}
+	width := paneInnerWidth(l.detailWidth)
+	if width <= 0 {
+		return raw
+	}
+	out := make([]string, 0, len(raw))
+	for _, line := range raw {
+		out = append(out, wrapPlainLines(line, width)...)
+	}
+	return out
 }
 
 func (m Model) detailLinesForTab(tab Tab, index int) []string {
