@@ -52,10 +52,16 @@ func Read(path string) (Messages, error) {
 		return Messages{}, fmt.Errorf("read transcript %s: %w", path, err)
 	}
 	if offset > 0 {
-		if index := bytes.IndexByte(data, '\n'); index >= 0 {
-			data = data[index+1:]
-		} else {
-			data = nil
+		var prev [1]byte
+		if _, err := file.ReadAt(prev[:], offset-1); err != nil {
+			return Messages{}, fmt.Errorf("read transcript %s: %w", path, err)
+		}
+		if prev[0] != '\n' {
+			if index := bytes.IndexByte(data, '\n'); index >= 0 {
+				data = data[index+1:]
+			} else {
+				data = nil
+			}
 		}
 	}
 	return parseTail(data), nil

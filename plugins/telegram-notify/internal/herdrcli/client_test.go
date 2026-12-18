@@ -152,3 +152,29 @@ func TestClientAgentStateMalformedResponse(t *testing.T) {
 		t.Fatal("AgentState() error = nil, want error")
 	}
 }
+
+func TestClientAgentStateNotFoundOnStderr(t *testing.T) {
+	script := writeFakeHerdr(t, `
+printf '%s\n' '{"error":{"code":"agent_not_found","message":"agent target pane-1 not found"},"id":"cli:agent:get"}' >&2
+exit 1
+`)
+	client := &Client{Bin: script}
+
+	_, err := client.AgentState(context.Background(), "pane-1")
+	if !errors.Is(err, herdr.ErrAgentNotFound) {
+		t.Fatalf("AgentState() error = %v, want ErrAgentNotFound", err)
+	}
+}
+
+func TestClientAgentScreenNotFoundOnStderr(t *testing.T) {
+	script := writeFakeHerdr(t, `
+printf '%s\n' '{"error":{"code":"agent_not_found","message":"agent target pane-1 not found"},"id":"cli:agent:read"}' >&2
+exit 1
+`)
+	client := &Client{Bin: script}
+
+	_, err := client.AgentScreen(context.Background(), "pane-1")
+	if !errors.Is(err, herdr.ErrAgentNotFound) {
+		t.Fatalf("AgentScreen() error = %v, want ErrAgentNotFound", err)
+	}
+}

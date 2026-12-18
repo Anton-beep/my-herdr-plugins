@@ -137,3 +137,25 @@ func TestReadBoundedTail(t *testing.T) {
 		}
 	})
 }
+
+func TestReadKeepsMessageAtExactTailBoundary(t *testing.T) {
+	userLine := `{"type":"message","message":{"role":"user","content":[{"type":"text","text":"recent task"}]}}`
+	assistantLine := `{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"recent reply"}]}}`
+	prefixLen := 20
+	prefix := strings.Repeat("p", prefixLen-1) + "\n"
+	tailLen := maxReadBytes
+	fixed := userLine + "\n" + assistantLine + "\n"
+	if len(fixed) >= tailLen {
+		t.Fatalf("fixed tail length = %d, want < %d", len(fixed), tailLen)
+	}
+	content := prefix + fixed + strings.Repeat("x", tailLen-len(fixed))
+
+	got, err := Read(writeTranscript(t, content))
+	if err != nil {
+		t.Fatalf("Read() error = %v, want nil", err)
+	}
+	want := Messages{Task: "recent task", LastMessage: "recent reply"}
+	if got != want {
+		t.Errorf("Read() = %+v, want %+v", got, want)
+	}
+}

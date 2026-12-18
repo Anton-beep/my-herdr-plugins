@@ -108,15 +108,17 @@ func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 
 	if err := cmd.Run(); err != nil {
 		prefix := "herdr " + strings.Join(args[:min(3, len(args))], " ")
-		if code, message, ok := parseErrorResponse(stdout.Bytes()); ok {
-			if code == "agent_not_found" {
-				return nil, herdr.ErrAgentNotFound
+		for _, data := range [][]byte{stdout.Bytes(), stderr.Bytes()} {
+			if code, message, ok := parseErrorResponse(data); ok {
+				if code == "agent_not_found" {
+					return nil, herdr.ErrAgentNotFound
+				}
+				detail := code
+				if message != "" {
+					detail += ": " + message
+				}
+				return nil, fmt.Errorf("%s: %s", prefix, detail)
 			}
-			detail := code
-			if message != "" {
-				detail += ": " + message
-			}
-			return nil, fmt.Errorf("%s: %s", prefix, detail)
 		}
 		if detail := strings.TrimSpace(stderr.String()); detail != "" {
 			return nil, fmt.Errorf("%s: %w: %s", prefix, err, detail)
