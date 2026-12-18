@@ -23,6 +23,7 @@ graph LR
     Herdr["Herdr runtime<br/>[External Software System]"]
     ConfigDir[("Herdr plugin config directory<br/>[External Data Store]")]
     OriginStore[("Shared agent origin dir<br/>[External Data Store]")]
+    Transcript[("Pi session JSONL transcript<br/>[External Data Store]")]
     TelegramAPI["Telegram Bot API<br/>[External Software System]"]
     TelegramChat["Telegram chat<br/>[External System]"]
 
@@ -35,7 +36,8 @@ graph LR
     Herdr -->|startup hook and signed alert webhooks| TriggerPlugin
     TriggerPlugin -->|writes per-pane origin after prompt| OriginStore
     OriginStore -->|reads and deletes after recheck| Plugin
-    Plugin -->|herdr agent get status + state_change_seq and herdr agent read output| Herdr
+    Plugin -->|herdr agent get status/metadata + herdr agent read 200-line origin output and 80-line screen| Herdr
+    Transcript -->|bounded tail read when session kind is path| Plugin
     ConfigDir -->|config.json credentials and agent_origin_dir| Plugin
     Plugin -->|HTTPS POST sendMessage after 5 min if still done or blocked and unchanged| TelegramAPI
     TelegramAPI -->|delivers notification| TelegramChat
@@ -58,4 +60,4 @@ graph LR
 
 ## Reading the diagram
 
-The plugins have independent inputs: Herdr supplies the event and context environment variables and answers the live `herdr agent get` state checks and `herdr agent read` output reads, while the rendered `config.json` supplies credentials and the shared origin directory path. `trigger-action` writes a per-pane origin record after submitting an alert prompt, and `telegram-notify` reads it after its 5-minute recheck so the Telegram message can show what triggered the agent and, for `done`, its recent output. Both plugins' only outbound internet interaction is the HTTPS `sendMessage` call to the Telegram Bot API. Credential and origin-directory configuration happens locally through Ansible Vault and the Herdr CLI, separately from runtime event handling. See [Runtime View](../arc42/06-runtime-view.md) for the sequence of calls.
+The plugins have independent inputs: Herdr supplies the event and context environment variables and answers the live `herdr agent get` state/metadata checks, `herdr agent read` origin-output reads, and `herdr agent read --lines 80` screen details; the local pi session transcript supplies optional task and assistant text; and the rendered `config.json` supplies credentials and the shared origin directory path. `trigger-action` writes a per-pane origin record after submitting an alert prompt, and `telegram-notify` reads it after its 5-minute recheck so the Telegram message can show what triggered the agent and, for `done`, its recent output, alongside task/message/blocked-screen details. Detail reads are fail-soft and bounded. Both plugins' only outbound internet interaction is the HTTPS `sendMessage` call to the Telegram Bot API. Credential and origin-directory configuration happens locally through Ansible Vault and the Herdr CLI, separately from runtime event handling. See [Runtime View](../arc42/06-runtime-view.md) for the sequence of calls.

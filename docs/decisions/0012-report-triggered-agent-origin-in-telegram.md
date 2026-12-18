@@ -1,7 +1,7 @@
 # ADR-0012: Report triggered agent origin and output in Telegram
 
 - **Date:** 2026-12-18
-- **Status:** Accepted
+- **Status:** Accepted; extended by [ADR-0013](0013-include-task-details-in-telegram-notifications.md)
 - **Deciders:** Repository owner
 
 ## Context
@@ -69,6 +69,7 @@ Both plugins treat `agent_origin_dir` as optional; an empty value disables origi
 - [ADR-0008: Use one root Go module for plugins and shared helpers](0008-use-one-root-go-module.md)
 - [ADR-0010: Delay done notifications by five minutes](0010-delay-done-notifications.md)
 - [ADR-0011: Notify on blocked status](0011-notify-on-blocked-status.md)
+- [ADR-0013: Include task and message details in Telegram notifications](0013-include-task-details-in-telegram-notifications.md)
 - `shared/agentorigin/`, `shared/agentoutput/`, `shared/telegram/`
 - `plugins/trigger-action/internal/action/spawnagent/spawnagent.go`
 - `plugins/telegram-notify/internal/notify/notify.go`, `origin.go`

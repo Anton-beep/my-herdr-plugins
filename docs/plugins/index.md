@@ -4,7 +4,7 @@ This section is the home for information about this repository's Herdr plugins. 
 
 | Plugin | Description |
 |--------|-------------|
-| [Telegram Notify](telegram-notify.md) | Sends a Telegram message when a coding agent finishes unseen work (`done`) or is blocked (`blocked`) and remains in that status for 5 minutes, enriched with trigger origin and recent output for agents spawned by `trigger-action`. Includes installation and Ansible Vault configuration. |
+| [Telegram Notify](telegram-notify.md) | Sends a Telegram message when a coding agent finishes unseen work (`done`) or is blocked (`blocked`) and remains in that status for 5 minutes, enriched with task, latest-message, and blocked-screen details plus trigger origin and recent output for agents spawned by `trigger-action`. Includes installation and Ansible Vault configuration. |
 | [Trigger Action](trigger-action.md) | Receives signed Grafana alert webhooks, matches firing alerts against ordered routes, spawns coding agents in configured Herdr workspaces with templated prompts, and records trigger origin for `telegram-notify`. Includes installation, Ansible Vault configuration, Grafana contact point setup, service startup, and panel use. |
 
 ## Adding a plugin

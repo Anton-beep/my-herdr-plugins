@@ -2,7 +2,7 @@
 
 ## Scenario 1: Agent finishes unseen work (`done`) or is blocked (`blocked`) and remains in that status
 
-Herdr emits `pane.agent_status_changed` with `data.agent_status` equal to `done` or `blocked`. The event hook runs the compiled plugin, which checks live agent state, waits 5 minutes, rechecks state, optionally enriches the message with the pane's shared origin record and recent agent output, and sends one or more Telegram message chunks only if the same status is still unchanged. The message first line is `✅ <agent> finished` for `done` or `⚠️ <agent> blocked` for `blocked`.
+Herdr emits `pane.agent_status_changed` with `data.agent_status` equal to `done` or `blocked`. The event hook runs the compiled plugin, which checks live agent state, waits 5 minutes, rechecks state, gathers fail-soft task/message/screen details from the pi transcript and terminal fallback, optionally enriches the message with the pane's shared origin record and recent agent output, and sends one or more Telegram message chunks only if the same status is still unchanged. The message first line is `✅ <agent> finished` for `done` or `⚠️ <agent> blocked` for `blocked`.
 
 ```mermaid
 sequenceDiagram
@@ -11,6 +11,7 @@ sequenceDiagram
     participant C as internal/config
     participant N as internal/notify
     participant R as internal/herdrcli
+    participant F as Pi session JSONL
     participant O as shared/agentorigin
     participant U as shared/agentoutput
     participant T as shared/telegram
@@ -29,8 +30,17 @@ sequenceDiagram
     N->>R: AgentState(ctx, pane_id)
     R->>H: herdr agent get <pane_id>
     H-->>R: agent_status done or blocked, state_change_seq 7
-    R-->>N: AgentState{Status: done or blocked, StateChangeSeq: 7}
+    R-->>N: AgentState{Status: done or blocked, StateChangeSeq: 7, Cwd, Name, Session}
     N->>N: Status still matches event status and state_change_seq unchanged
+    N->>F: Read transcript tail when agent_session.kind is path
+    F-->>N: Task and Last message or error (ignored)
+    alt Status is blocked or no transcript assistant text
+        N->>R: AgentScreen(ctx, pane_id)
+        R->>H: herdr agent read <pane_id> --source recent-unwrapped --lines 80 --format text
+        H-->>R: recent terminal text
+        R-->>N: screen or error (ignored)
+    end
+    N->>N: Build base message with optional details and UTF-16 limits
     N->>O: Get(pane_id) when agent_origin_dir is configured
     O-->>N: Origin or absent/error
     N->>U: Read(pane_id, 200) when origin found and status is done
@@ -47,7 +57,7 @@ sequenceDiagram
     M-->>H: Exit 0
 ```
 
-If the initial read returns a status that differs from the event status or `agent_not_found`, the plugin skips the wait and exits `0`. If the second read returns a status that differs from the event status, `agent_not_found`, or a different `state_change_seq`, the plugin exits `0` without calling Telegram. The message includes a second line only when workspace or tab information is available; exact fallback rules are in the [Configuration Reference](../../reference/configuration.md). With `agent_origin_dir` configured, a found origin appends the trigger block and, for `done`, the trimmed `herdr agent read` output; `blocked` keeps the origin, and origin lookup, output-read, or delete failures are logged and fall back to the base or trigger-only message. Long messages are sent as multiple `SendMessage` calls, each at most 4096 UTF-16 code units.
+If the initial read returns a status that differs from the event status or `agent_not_found`, the plugin skips the wait and exits `0`. If the second read returns a status that differs from the event status, `agent_not_found`, or a different `state_change_seq`, the plugin exits `0` without gathering details, looking up origins, or calling Telegram. The message includes a second line only when workspace or tab information is available, followed by optional `Project:`, `Name:`, `Task:`, `Reply:` or `Last message:`, and `Screen:` lines; exact fallback rules and UTF-16 truncation limits are in the [Configuration Reference](../../reference/configuration.md#message-format) and [Agent detail sources](../../reference/configuration.md#agent-detail-sources). Transcript and terminal detail read failures are ignored, so the base notification is still sent. With `agent_origin_dir` configured, a found origin appends the trigger block and, for `done`, the trimmed `herdr agent read` output; `blocked` keeps the origin, and origin lookup, output-read, or delete failures are logged and fall back to the base or trigger-only message. Long messages are sent as multiple `SendMessage` calls, each at most 4096 UTF-16 code units.
 
 ## Scenario 2: Agent status is neither `done` nor `blocked`
 
@@ -403,6 +413,7 @@ The panel never writes the snapshot or reads `config.json`; it only displays wha
 | Malformed context JSON on `done` or `blocked` | `telegram-notify` `internal/herdr.ParseContext` | stderr parse error, exit `1`, no state query or network call. |
 | `done` or `blocked` event skipped (live status differs, changed, superseded, or agent not found) | `telegram-notify` `internal/notify.Handle` | exit `0` with no output and no Telegram request. |
 | Herdr agent state query failure | `telegram-notify` `internal/herdrcli` | stderr error naming `herdr agent get`, exit `1`, no Telegram request. |
+| Transcript or terminal screen detail read failure | `telegram-notify` `internal/notify` | Detail lines omitted; the base notification still sends and exits `0` when Telegram succeeds. |
 | Telegram non-2xx response | `telegram-notify` `shared/telegram` | stderr error with HTTP status and capped response body, exit `1`. |
 | Telegram transport failure | `telegram-notify` `shared/telegram` | stderr error without the token-bearing URL, exit `1`. |
 | Origin lookup, `herdr agent read`, or origin delete failure | `telegram-notify` `internal/notify`, `shared/agentorigin`, `shared/agentoutput` | Warning on stderr prefixed `telegram-notify: `; notification still sends with fallback content and exits `0` unless Telegram also fails. |

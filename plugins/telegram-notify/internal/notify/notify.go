@@ -9,6 +9,7 @@ import (
 
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/config"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/herdr"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/transcript"
 	"github.com/Anton-beep/my-herdr-plugins/shared/agentorigin"
 	"github.com/Anton-beep/my-herdr-plugins/shared/agentoutput"
 	"github.com/Anton-beep/my-herdr-plugins/shared/telegram"
@@ -38,15 +39,22 @@ type AgentOriginStore interface {
 	Delete(paneID string) error
 }
 
+// AgentScreenReader reads an agent pane's recent terminal output from Herdr.
+type AgentScreenReader interface {
+	AgentScreen(ctx context.Context, paneID string) (string, error)
+}
+
 // Handler delays done and blocked notifications and rechecks Herdr before sending.
 type Handler struct {
-	Sender  Sender
-	Agents  AgentStatusReader
-	Outputs AgentOutputReader
-	Origins AgentOriginStore
-	Delay   time.Duration
-	Sleep   func(ctx context.Context, delay time.Duration) error
-	Logf    func(format string, args ...any)
+	Sender         Sender
+	Agents         AgentStatusReader
+	Outputs        AgentOutputReader
+	Origins        AgentOriginStore
+	Screens        AgentScreenReader
+	ReadTranscript func(path string) (transcript.Messages, error)
+	Delay          time.Duration
+	Sleep          func(ctx context.Context, delay time.Duration) error
+	Logf           func(format string, args ...any)
 }
 
 // Handle parses a Herdr event and sends a Telegram notification when the event
@@ -101,7 +109,8 @@ func (h *Handler) Handle(ctx context.Context, cfg config.Config, eventJSON, cont
 	}
 
 	isDone := herdr.IsDone(event.Data.AgentStatus)
-	message := herdr.FormatMessage(event, herdrContext)
+	details := h.collectDetails(ctx, event, paneID, current)
+	message := herdr.FormatMessage(event, herdrContext, current, details)
 	hasOrigin := false
 	if h.Origins != nil {
 		origin, found, err := h.Origins.Get(paneID)
@@ -135,6 +144,25 @@ func (h *Handler) Handle(ctx context.Context, cfg config.Config, eventJSON, cont
 	}
 
 	return true, nil
+}
+
+func (h *Handler) collectDetails(ctx context.Context, event herdr.Event, paneID string, state herdr.AgentState) herdr.Details {
+	var details herdr.Details
+	if strings.EqualFold(strings.TrimSpace(state.Session.Kind), "path") {
+		path := strings.TrimSpace(state.Session.Value)
+		if path != "" && h.ReadTranscript != nil {
+			if messages, err := h.ReadTranscript(path); err == nil {
+				details.Task = messages.Task
+				details.LastMessage = messages.LastMessage
+			}
+		}
+	}
+	if (herdr.IsBlocked(event.Data.AgentStatus) || details.LastMessage == "") && h.Screens != nil {
+		if screen, err := h.Screens.AgentScreen(ctx, paneID); err == nil {
+			details.Screen = screen
+		}
+	}
+	return details
 }
 
 func (h *Handler) logf(format string, args ...any) {

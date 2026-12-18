@@ -32,7 +32,7 @@ go test ./...
 go vet ./...
 ```
 
-Both commands should complete with no failures or diagnostics. The tests cover config loading, event parsing and message formatting, delayed notification gating, Herdr agent state parsing, Telegram HTTP errors, and the command entrypoint.
+Both commands should complete with no failures or diagnostics. The tests cover config loading, event parsing and message formatting, delayed notification gating, Herdr agent state/metadata and terminal-screen parsing, trigger-origin/output enrichment, pi transcript tail extraction, fail-soft detail fallbacks, Telegram HTTP errors, message splitting, and the command entrypoint.
 
 ## Step 3: Build the plugin binary
 

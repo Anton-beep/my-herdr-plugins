@@ -10,6 +10,7 @@ import (
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/config"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/herdrcli"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/notify"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/transcript"
 	"github.com/Anton-beep/my-herdr-plugins/shared/agentorigin"
 	"github.com/Anton-beep/my-herdr-plugins/shared/agentoutput"
 	"github.com/Anton-beep/my-herdr-plugins/shared/telegram"
@@ -35,11 +36,14 @@ func run() error {
 		return err
 	}
 
+	client := herdrcli.NewClient()
 	handler := &notify.Handler{
-		Sender: telegram.NewClient(),
-		Agents: herdrcli.NewClient(),
-		Delay:  notify.DefaultDelay,
-		Logf:   log.Printf,
+		Sender:         telegram.NewClient(),
+		Agents:         client,
+		Screens:        client,
+		ReadTranscript: transcript.Read,
+		Delay:          notify.DefaultDelay,
+		Logf:           log.Printf,
 	}
 	if cfg.AgentOriginDir != "" {
 		handler.Origins = &agentorigin.Store{Dir: cfg.AgentOriginDir}

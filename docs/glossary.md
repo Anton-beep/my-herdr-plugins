@@ -17,6 +17,9 @@ This glossary defines the shared ubiquitous language used across the repository'
 `Agent status`
 :   The state Herdr reports for a coding agent pane, such as `working`, `blocked`, `idle`, `done`, or `unknown`. Only `done` and `blocked` trigger a notification. See the `Done status` and `Blocked status` entries below and the [Configuration reference](reference/configuration.md).
 
+`Agent transcript`
+:   The pi session JSONL file referenced by Herdr's `agent_session` field when `kind` is `path`. `telegram-notify` reads at most the last 1 MiB to extract the latest user prompt (`Task`) and latest assistant text (`Reply` or `Last message`), ignoring `thinking`, `toolCall`, and `toolResult` content. Missing or malformed transcripts are ignored. See [Domain model](explanation/domain-model.md#notification-content), [Request lifecycle](explanation/request-lifecycle.md), and [ADR-0013](decisions/0013-include-task-details-in-telegram-notifications.md).
+
 `Ansible Vault`
 :   Ansible's encryption feature used to store plugin credentials in `ansible/group_vars/all/vault.yml`. Decrypted with the gitignored `ansible/.vault_pass` file. See [Configuration reference](reference/configuration.md).
 
@@ -67,6 +70,9 @@ This glossary defines the shared ubiquitous language used across the repository'
 
 `Telegram Bot API`
 :   The external HTTPS service used by the plugin's `sendMessage` endpoint to deliver notifications to a Telegram chat. See [Domain model](explanation/domain-model.md).
+
+`Terminal snapshot`
+:   A cleaned excerpt from `herdr agent read <pane_id> --source recent-unwrapped --lines 80 --format text`. `telegram-notify` includes it as `Screen:` for blocked agents and as a fallback when no transcript assistant text is available, keeping at most the last 12 non-empty lines and 600 UTF-16 units after removing TUI borders and blank lines. See [Request lifecycle](explanation/request-lifecycle.md) and [ADR-0013](decisions/0013-include-task-details-in-telegram-notifications.md).
 
 `Trigger`
 :   A long-running event source implementing `Name` and `Run` that emits normalized `Event` batches to the trigger-action engine. The Grafana webhook server is the first trigger. See [Trigger Action Engine](explanation/trigger-action-engine.md) and [Trigger Action Reference](reference/trigger-action.md).

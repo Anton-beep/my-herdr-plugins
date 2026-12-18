@@ -1,7 +1,7 @@
 # ADR-0011: Notify on blocked status
 
 - **Date:** 2026-12-18
-- **Status:** Accepted
+- **Status:** Accepted; extended by [ADR-0012](0012-report-triggered-agent-origin-in-telegram.md) and [ADR-0013](0013-include-task-details-in-telegram-notifications.md)
 - **Deciders:** Repository owner
 
 ## Context
@@ -61,6 +61,8 @@ We choose **Option A**. `telegram-notify` accepts `done` and `blocked` case-inse
 - `plugins/telegram-notify/internal/herdr/herdr_test.go`
 - `plugins/telegram-notify/internal/notify/notify.go`
 - `plugins/telegram-notify/internal/notify/notify_test.go`
+- [ADR-0012: Report triggered agent origin and output in Telegram](0012-report-triggered-agent-origin-in-telegram.md)
+- [ADR-0013: Include task and message details in Telegram notifications](0013-include-task-details-in-telegram-notifications.md)
 - [ADR-0004: Notify on Herdr done status only](0004-notify-on-herdr-done-status-only.md)
 - [ADR-0010: Delay done notifications by five minutes](0010-delay-done-notifications.md)
 - [Request Lifecycle](../explanation/request-lifecycle.md)

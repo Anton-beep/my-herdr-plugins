@@ -24,8 +24,9 @@ flowchart TD
         TelegramEntry["cmd/telegram-notify<br/>main.go"]
         TelegramConfig["internal/config<br/>Config, Load"]
         TelegramNotify["internal/notify<br/>Handler, Handle, DefaultDelay, enrichMessage"]
-        TelegramHerdr["internal/herdr<br/>Event, Context, AgentState, ErrAgentNotFound, ParseEvent, ParseContext, ShouldNotify, IsDone, IsBlocked, SameStatus, FormatMessage"]
-        TelegramCLI["internal/herdrcli<br/>Client, AgentState"]
+        TelegramHerdr["internal/herdr<br/>Event, Context, AgentState, AgentSession, Details, ErrAgentNotFound, ParseEvent, ParseContext, ShouldNotify, IsDone, IsBlocked, SameStatus, FormatMessage"]
+        TelegramCLI["internal/herdrcli<br/>Client, AgentState, AgentScreen"]
+        TelegramTranscript["internal/transcript<br/>Messages, Read"]
         TelegramEntries["herdr-plugin.toml"]
     end
 
@@ -48,6 +49,7 @@ flowchart TD
     end
 
     ConfigFile[("HERDR_PLUGIN_CONFIG_DIR<br/>config.json + prompts/")]
+    TranscriptFile[("Pi session JSONL transcript<br/>agent_session.value when kind=path")]
     StateFile[("HERDR_PLUGIN_STATE_DIR<br/>run-service.sh + grafana_dedupe.json + runtime_state.json")]
     OriginDir[("agent_origin_dir<br/>per-pane origin files")]
     UnitFile[("systemd user unit<br/>herdr-trigger-action-plugin.service")]
@@ -59,12 +61,16 @@ flowchart TD
     TelegramEntry --> SharedAgentOrigin
     TelegramEntry --> SharedAgentOutput
     TelegramEntry --> TelegramCLI
+    TelegramEntry --> TelegramTranscript
     TelegramNotify --> TelegramHerdr
     TelegramNotify -->|Sender interface| SharedTelegram
     TelegramNotify -->|AgentOriginStore interface| SharedAgentOrigin
     TelegramNotify -->|AgentOutputReader interface| SharedAgentOutput
     TelegramNotify -->|AgentStatusReader interface| TelegramCLI
-    TelegramCLI -->|herdr agent get pane_id| HerdrRuntime
+    TelegramNotify -->|AgentScreenReader interface| TelegramCLI
+    TelegramNotify -->|ReadTranscript func| TelegramTranscript
+    TelegramCLI -->|herdr agent get pane_id + herdr agent read screen| HerdrRuntime
+    TelegramTranscript -->|bounded tail read| TranscriptFile
     SharedAgentOutput -->|herdr agent read pane_id| HerdrRuntime
     SharedTelegram -->|HTTPS POST sendMessage| BotAPI
     SharedAgentOrigin -->|reads and deletes origin records| OriginDir
@@ -132,11 +138,12 @@ flowchart TD
 
 | Building block | Location | Responsibility | Key interfaces |
 |----------------|----------|----------------|----------------|
-| Plugin entrypoint | `plugins/telegram-notify/cmd/telegram-notify/main.go` | Reads `HERDR_PLUGIN_CONFIG_DIR`, loads config, wires the handler with the shared Telegram sender, Herdr CLI state reader, optional shared origin store and output reader, and 5-minute delay, logs errors with prefix `telegram-notify: `, and exits `0` or `1`. | `run() error`; process exit status. |
+| Plugin entrypoint | `plugins/telegram-notify/cmd/telegram-notify/main.go` | Reads `HERDR_PLUGIN_CONFIG_DIR`, loads config, wires the handler with the shared Telegram sender, Herdr CLI state and screen readers, transcript reader, optional shared origin store and output reader, and 5-minute delay, logs errors with prefix `telegram-notify: `, and exits `0` or `1`. | `run() error`; process exit status. |
 | Config loader | `plugins/telegram-notify/internal/config/config.go` | Reads and decodes `config.json` through `shared/configfile`, trims whitespace from credentials and `agent_origin_dir`, rejects empty credentials and non-absolute origin paths without echoing secrets. | `Config{TelegramBotToken, TelegramChatID, AgentOriginDir}`, `Load(path) (Config, error)`. |
-| Herdr payload adapter | `plugins/telegram-notify/internal/herdr/herdr.go` | Decodes event and context JSON, evaluates the `done` and `blocked` status gate, models live agent state and the `agent_not_found` error, formats the notification message with agent and location fallbacks. | `Event`, `EventData`, `Context`, `AgentState`, `ErrAgentNotFound`, `ParseEvent`, `ParseContext`, `ShouldNotify`, `IsDone`, `IsBlocked`, `SameStatus`, `FormatMessage`. |
-| Herdr CLI state reader | `plugins/telegram-notify/internal/herdrcli/client.go` | Resolves `HERDR_BIN_PATH` (fallback `herdr`), runs `herdr agent get <pane_id>`, parses `agent_status` and `state_change_seq`, and maps `agent_not_found` to the domain error. | `Client{Bin}`, `NewClient()`, `AgentState(ctx, paneID) (herdr.AgentState, error)`. |
-| Notification handler | `plugins/telegram-notify/internal/notify/notify.go`, `origin.go` | Orchestrates event gating, lazy context parsing, initial state read, 5-minute wait, final state read with live status matching and `state_change_seq` comparison, optional origin lookup, output read for `done`, trigger/output message enrichment, multi-chunk sender invocation, and origin deletion after a successful `done` send. Origin, output-read, and delete failures are logged and fall back without failing the notification. | `Sender`, `AgentStatusReader`, `AgentOutputReader`, `AgentOriginStore`, `Handler{Sender, Agents, Outputs, Origins, Delay, Sleep, Logf}`, `DefaultDelay`, `Handle(ctx, cfg, eventJSON, contextJSON) (bool, error)`, `enrichMessage`. |
+| Herdr payload adapter | `plugins/telegram-notify/internal/herdr/herdr.go` | Decodes event and context JSON, evaluates the `done` and `blocked` status gate, models live agent state including `agent`, `name`, `cwd`, and `agent_session` plus `Details{Task, LastMessage, Screen}`, formats the notification with project/name/task/reply/last-message/screen lines, cleans terminal text, and applies UTF-16 truncation limits. | `Event`, `EventData`, `Context`, `AgentSession`, `AgentState`, `Details`, `ErrAgentNotFound`, `ParseEvent`, `ParseContext`, `ShouldNotify`, `IsDone`, `IsBlocked`, `SameStatus`, `FormatMessage`. |
+| Herdr CLI state reader | `plugins/telegram-notify/internal/herdrcli/client.go` | Resolves `HERDR_BIN_PATH` (fallback `herdr`), runs `herdr agent get <pane_id>` and parses `agent_status`, `state_change_seq`, `agent`, `name`, `cwd`, and `agent_session`; runs `herdr agent read <pane_id> --source recent-unwrapped --lines 80 --format text` for terminal screen details; maps `agent_not_found` from stdout or stderr error envelopes to the domain error. | `Client{Bin}`, `NewClient()`, `AgentState(ctx, paneID) (herdr.AgentState, error)`, `AgentScreen(ctx, paneID) (string, error)`. |
+| Pi transcript reader | `plugins/telegram-notify/internal/transcript/transcript.go` | Reads at most the last 1 MiB of a pi session JSONL file, scans message lines from the end for the latest user text (`Task`) and newest assistant text after that user message (`LastMessage`), supports string or text-block content, ignores thinking/tool-call/tool-result content, and skips malformed lines. | `Messages{Task, LastMessage}`, `Read(path) (Messages, error)`. |
+| Notification handler | `plugins/telegram-notify/internal/notify/notify.go`, `origin.go` | Orchestrates event gating, lazy context parsing, initial state read, 5-minute wait, final state read with live status matching and `state_change_seq` comparison, fail-soft transcript and screen detail gathering, optional origin lookup, output read for `done`, trigger/output/detail message enrichment, multi-chunk sender invocation, and origin deletion after a successful `done` send. Origin, output-read, and delete failures are logged and fall back without failing the notification; detail read failures are ignored. | `Sender`, `AgentStatusReader`, `AgentOutputReader`, `AgentOriginStore`, `AgentScreenReader`, `Handler{Sender, Agents, Outputs, Origins, Screens, ReadTranscript, Delay, Sleep, Logf}`, `DefaultDelay`, `Handle(ctx, cfg, eventJSON, contextJSON) (bool, error)`, `enrichMessage`. |
 | Telegram client and message splitting | `shared/telegram/client.go`, `shared/telegram/message.go` | Shared Telegram client sends JSON `sendMessage` requests with a 10-second timeout, caps error bodies, redacts token-bearing URLs, and splits long text into chunks of at most 4096 UTF-16 code units preferring newlines. | `Client{BaseURL, HTTPClient}`, `NewClient()`, `SendMessage(ctx, token, chatID, text) error`, `SplitMessage(text) []string`, `MaxMessageLength`. |
 | Agent origin store | `shared/agentorigin/agentorigin.go`, `store.go` | Defines `Origin` (`pane_id`, `agent`, `source`, `kind`, `event_id`, `alert_name`, `severity`, `summary`, `fingerprint`, `starts_at`, `recorded_at`) and a per-pane SHA-256-named JSON store with atomic mode-`0600` writes, mode-`0700` directory creation, trimming, validation, 7-day TTL expiry, and delete semantics. | `Origin`, `Store{Dir, Now, TTL}`, `Put`, `Get`, `Delete`, `DefaultTTL`. |
 | Agent output reader | `shared/agentoutput/reader.go` | Invokes `HERDR_BIN_PATH`/`herdr` `agent read <pane-id> --source recent-unwrapped --lines <N> --format text` through `shared/executil`, returning raw stdout or an error with capped stderr/stdout detail. | `Reader{Bin}`, `NewReader(bin)`, `Read(ctx, paneID, lines) (string, error)`, `DefaultLines = 200`. |
@@ -163,10 +170,10 @@ flowchart TD
 
 ## Dependency rules
 
-- `internal/notify` depends on `internal/config` for the `Config` value type and on `internal/herdr` for payload models, status matching, and formatting.
-- `internal/notify` depends on abstract `Sender`, `AgentStatusReader`, `AgentOriginStore`, and `AgentOutputReader` interfaces, not on `shared/telegram`, `internal/herdrcli`, `shared/agentorigin`, or `shared/agentoutput`; `cmd/telegram-notify` wires `telegram.NewClient()`, `herdrcli.NewClient()`, `agentorigin.Store`, and `agentoutput.NewReader()`.
+- `internal/notify` depends on `internal/config` for the `Config` value type, on `internal/herdr` for payload models, details, status matching, and formatting, and on `internal/transcript` for transcript message types.
+- `internal/notify` depends on abstract `Sender`, `AgentStatusReader`, `AgentOriginStore`, `AgentOutputReader`, and `AgentScreenReader` interfaces plus an injected transcript reader function, not on `shared/telegram`, `internal/herdrcli`, `shared/agentorigin`, or `shared/agentoutput`; `cmd/telegram-notify` wires `telegram.NewClient()`, `herdrcli.NewClient()` for state and screen reads, `agentorigin.Store`, `agentoutput.NewReader()`, and `transcript.Read`.
 - `internal/herdrcli` depends on `internal/herdr` for `AgentState` and `ErrAgentNotFound`.
-- `internal/config`, `internal/herdr`, and `internal/herdrcli` in `telegram-notify` do not import each other or `internal/notify`.
+- `internal/config`, `internal/herdr`, `internal/herdrcli`, and `internal/transcript` in `telegram-notify` do not import each other or `internal/notify`.
 - `internal/engine` depends on `internal/event`, `internal/action`, `internal/router`, and `internal/dedupe`; its optional `Observer` interface lives in `internal/engine/observer.go`, and the engine does not import the Grafana trigger, concrete actions, Herdr CLI packages, snapshot store, or panel.
 - `internal/grafana` depends on `internal/config`, `internal/herdr` for `ErrServerNotRunning`, `internal/trigger`, `internal/event` through payload parsing, and `internal/snapshot` for the `Descriptor` return type; it does not import the engine, router, or actions.
 - `internal/snapshot` depends on `internal/config`, `internal/engine` for `Observer`/`Observation`/`Outcome`, `internal/event`, `internal/trigger`, and `shared/atomicfile`; it does not import the Grafana trigger, router, panel, actions, or Herdr client.
