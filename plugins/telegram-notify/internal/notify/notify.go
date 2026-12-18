@@ -11,7 +11,7 @@ import (
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/herdr"
 )
 
-// DefaultDelay is how long a completion must remain done and unseen before notifying.
+// DefaultDelay is how long a done or blocked notification is delayed before rechecking and sending.
 const DefaultDelay = 5 * time.Minute
 
 // Sender delivers a Telegram message using the configured bot credentials.
@@ -24,7 +24,7 @@ type AgentStatusReader interface {
 	AgentState(ctx context.Context, paneID string) (herdr.AgentState, error)
 }
 
-// Handler delays done notifications and rechecks Herdr before sending.
+// Handler delays done and blocked notifications and rechecks Herdr before sending.
 type Handler struct {
 	Sender Sender
 	Agents AgentStatusReader
@@ -33,7 +33,7 @@ type Handler struct {
 }
 
 // Handle parses a Herdr event and sends a Telegram notification when the event
-// reports agent completion that remains done and unseen after the delay.
+// reports an accepted agent status that remains unchanged and unseen after the delay.
 func (h *Handler) Handle(ctx context.Context, cfg config.Config, eventJSON, contextJSON string) (bool, error) {
 	event, err := herdr.ParseEvent(eventJSON)
 	if err != nil {

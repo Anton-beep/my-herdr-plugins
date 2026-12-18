@@ -1,6 +1,6 @@
 # 09 Architecture Decisions
 
-Architecture decisions are recorded as immutable Architecture Decision Records in [docs/decisions/](../../decisions/index.md). Each ADR follows the MADR template and records context, decision drivers, options considered, the decision, and consequences. When a decision is superseded, a new ADR is created and the old ADR's status is updated to `Superseded by ADR-XXXX`.
+Architecture decisions are recorded as immutable Architecture Decision Records in [docs/decisions/](../../decisions/index.md). Each ADR follows the MADR template and records context, decision drivers, options considered, the decision, and consequences. When a decision is superseded, a new ADR is created and the old ADR's status is updated to `Superseded by ADR-XXXX`. When a new ADR only extends part of an accepted decision, the old ADR's status is updated to `Accepted; extended by ADR-XXXX`.
 
 ## Decision log
 

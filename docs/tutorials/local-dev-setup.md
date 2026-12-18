@@ -46,7 +46,7 @@ The output is `plugins/telegram-notify/bin/telegram-notify`. The binary is gitig
 
 ## Step 4: Run a safe smoke check
 
-The plugin ignores statuses other than `done` and `blocked`; accepted statuses are `done` and `blocked`. Verify this with a temporary config directory and an `idle` event; no network request is made and the command exits successfully:
+The plugin ignores statuses other than `done` and `blocked`. Verify this with a temporary config directory and an `idle` event; no network request is made and the command exits successfully:
 
 ```bash
 tmp="$(mktemp -d)"

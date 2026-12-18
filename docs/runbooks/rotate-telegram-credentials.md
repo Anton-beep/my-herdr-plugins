@@ -30,7 +30,7 @@ This runbook describes how to rotate the Telegram bot token or chat id for `tele
 
    Expect `700` for the directory and `600` for `config.json`.
 
-6. Optionally verify the plugin still ignores non-accepted events (`idle`, `working`, or `unknown`; accepted statuses are `done` and `blocked`) with a temporary config directory and smoke event from the [Local Development Setup](../tutorials/local-dev-setup.md#step-4-run-a-safe-smoke-check).
+6. Optionally verify the plugin still ignores non-accepted events (`idle`, `working`, or `unknown`) with a temporary config directory and smoke event from the [Local Development Setup](../tutorials/local-dev-setup.md#step-4-run-a-safe-smoke-check).
 
 ## Verification checklist
 

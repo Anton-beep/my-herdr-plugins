@@ -87,7 +87,7 @@ func normalizeStatus(status string) string {
 	return strings.ToLower(strings.TrimSpace(status))
 }
 
-// FormatMessage renders the completion notification for Telegram.
+// FormatMessage renders the done or blocked notification for Telegram.
 func FormatMessage(event Event, ctx Context) string {
 	agent := firstNonEmpty(
 		event.Data.DisplayAgent,

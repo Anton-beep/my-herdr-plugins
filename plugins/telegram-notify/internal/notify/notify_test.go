@@ -113,7 +113,7 @@ func TestHandleSendsForDoneAfterDelay(t *testing.T) {
 	}
 }
 
-func TestHandleIgnoresNonDone(t *testing.T) {
+func TestHandleIgnoresUnacceptedStatuses(t *testing.T) {
 	for _, status := range []string{"idle", "working", "unknown"} {
 		t.Run(status, func(t *testing.T) {
 			sender := &recordingSender{}
@@ -245,7 +245,7 @@ func TestHandleSkipsWhenAlreadySeenBeforeWait(t *testing.T) {
 	}
 }
 
-func TestHandleSkipsWhenNotDoneAfterDelay(t *testing.T) {
+func TestHandleSkipsWhenUnacceptedStatusAfterDelay(t *testing.T) {
 	sender := &recordingSender{}
 	agents := &recordingAgents{results: []agentStateResult{
 		{state: herdr.AgentState{Status: "done", StateChangeSeq: 7}},
@@ -536,7 +536,7 @@ func TestHandleSkipsBlockedWhenChangedAfterWait(t *testing.T) {
 		{
 			name:    "status changed",
 			initial: herdr.AgentState{Status: "blocked", StateChangeSeq: 9},
-			final:   herdr.AgentState{Status: "working", StateChangeSeq: 8},
+			final:   herdr.AgentState{Status: "working", StateChangeSeq: 9},
 		},
 		{
 			name:    "state change seq changed",

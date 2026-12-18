@@ -36,7 +36,7 @@ func TestRunRequiresConfigDir(t *testing.T) {
 	}
 }
 
-func TestRunIgnoresNonDoneEvent(t *testing.T) {
+func TestRunIgnoresUnacceptedEvent(t *testing.T) {
 	configDir := t.TempDir()
 	writeConfigFile(t, configDir, `{"telegram_bot_token":"test-token","telegram_chat_id":"test-chat"}`)
 	t.Setenv("HERDR_PLUGIN_CONFIG_DIR", configDir)
@@ -44,7 +44,7 @@ func TestRunIgnoresNonDoneEvent(t *testing.T) {
 	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", "not json")
 
 	if err := run(); err != nil {
-		t.Fatalf("run() error = %v, want nil for non-done event", err)
+		t.Fatalf("run() error = %v, want nil for non-accepted event", err)
 	}
 }
 
