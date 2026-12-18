@@ -35,9 +35,9 @@ This guide shows you how to configure the `trigger-action` plugin so Grafana can
    - `trigger_action_systemd_user_dir` is the systemd user unit directory.
    - `trigger_action_plugin_id` is the plugin id used for config discovery and the launcher path.
 
-   Single-use runtime defaults are hardcoded in `ansible/templates/trigger-action-config.json.j2`: `listen_addr` (`127.0.0.1:8787`), `webhook_path` (`/webhooks/grafana`), `grafana.signature_header` (`X-Grafana-Alerting-Signature`), `grafana.timestamp_header` (`""`), and `grafana.timestamp_max_skew_seconds` (`300`). Edit that template to change them. The launcher path is computed in `ansible/templates/herdr-trigger-action-plugin.service.j2`.
+   Single-use runtime defaults are hardcoded in `ansible/templates/trigger-action-config.json.j2`: `listen_addr` (`10.44.0.12:8787`), `webhook_path` (`/webhooks/grafana`), `grafana.signature_header` (`X-Grafana-Alerting-Signature`), `grafana.timestamp_header` (`""`), and `grafana.timestamp_max_skew_seconds` (`300`). Edit that template to change them. The launcher path is computed in `ansible/templates/herdr-trigger-action-plugin.service.j2`.
 
-   For each `spawn_agent` route, edit `workspace` (the exact Herdr workspace label), `cwd` (an absolute existing directory), `agent_kind`, and `prompt_file` (a filename relative to the runtime prompts directory). The default route uses `investigations`, `{{ lookup('env', 'HOME') }}/investigations`, `pi`, and `investigate-generic.md`. The default `cwd` is `~/investigations`; create that directory on the machine running Herdr or edit the route's `cwd` to an existing absolute directory, otherwise the first matching alert fails preparation and returns HTTP 500.
+   For each `spawn_agent` route, edit `workspace` (the exact Herdr workspace label), `cwd` (an absolute existing directory), `agent_kind`, and `prompt_file` (a filename relative to the runtime prompts directory). The default route uses `opal-vpn`, `/home/usr/1progr/1MY/opal-vpn`, `pi`, and `investigate-generic.md`. The default `cwd` is `/home/usr/1progr/1MY/opal-vpn`; create that directory on the machine running Herdr or edit the route's `cwd` to an existing absolute directory, otherwise the first matching alert fails preparation and returns HTTP 500.
 
 4. Run the playbook from `ansible/` to render everything:
 
@@ -61,7 +61,7 @@ This guide shows you how to configure the `trigger-action` plugin so Grafana can
 
    1. In Grafana, open **Alerts & IRM** → **Alerting** → **Notification configuration** → **Contact points**.
    2. Add a contact point and select **Webhook** as the integration type.
-   3. Set **URL** to `http://127.0.0.1:8787/webhooks/grafana` by default, or use the `listen_addr` and `webhook_path` values configured in `ansible/templates/trigger-action-config.json.j2`. The default `127.0.0.1:8787` accepts local connections only; use a reachable listen address and firewall rules if Grafana runs elsewhere.
+   3. Set **URL** to `http://10.44.0.12:8787/webhooks/grafana` by default, or use the `listen_addr` and `webhook_path` values configured in `ansible/templates/trigger-action-config.json.j2`. The default `10.44.0.12:8787` binds the EasyTier VPN interface; adjust it and the firewall if Grafana runs elsewhere.
    4. Set the HTTP method to **POST**.
    5. Set **HMAC Signature Secret** to the exact value stored in `vault_grafana_webhook_hmac_secret`.
    6. Set **HMAC Signature Header** to `X-Grafana-Alerting-Signature` by default, or the `grafana.signature_header` value configured in `ansible/templates/trigger-action-config.json.j2`.

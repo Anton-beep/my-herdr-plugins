@@ -6,7 +6,7 @@ trigger_action_routes:
   - match: {}
     action: "spawn_agent"
     params:
-      workspace: "investigations"
-      cwd: "{{ lookup('env', 'HOME') }}/investigations"
+      workspace: "opal-vpn"
+      cwd: "/home/usr/1progr/1MY/opal-vpn"
       agent_kind: "pi"
       prompt_file: "investigate-generic.md"

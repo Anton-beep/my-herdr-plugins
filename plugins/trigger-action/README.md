@@ -46,13 +46,13 @@ Run Ansible commands from the repository's `ansible/` directory. The playbook re
      - match: {}
        action: "spawn_agent"
        params:
-         workspace: "investigations"
-         cwd: "{{ lookup('env', 'HOME') }}/investigations"
+         workspace: "opal-vpn"
+         cwd: "/home/usr/1progr/1MY/opal-vpn"
          agent_kind: "pi"
          prompt_file: "investigate-generic.md"
    ```
 
-   Single-use runtime defaults are hardcoded in `ansible/templates/trigger-action-config.json.j2`: `listen_addr` (`127.0.0.1:8787`), `webhook_path` (`/webhooks/grafana`), `grafana.signature_header` (`X-Grafana-Alerting-Signature`), `grafana.timestamp_header` (empty), and `grafana.timestamp_max_skew_seconds` (`300`). Edit that template to change them. The service unit's launcher path is computed in `ansible/templates/herdr-trigger-action-plugin.service.j2`.
+   Single-use runtime defaults are hardcoded in `ansible/templates/trigger-action-config.json.j2`: `listen_addr` (`10.44.0.12:8787`), `webhook_path` (`/webhooks/grafana`), `grafana.signature_header` (`X-Grafana-Alerting-Signature`), `grafana.timestamp_header` (empty), and `grafana.timestamp_max_skew_seconds` (`300`). Edit that template to change them. The service unit's launcher path is computed in `ansible/templates/herdr-trigger-action-plugin.service.j2`.
 
    Put specific label-matching routes before a catch-all route (`match: {}` or an omitted `match`). Routes are checked in order and the first match wins; the catch-all catches every remaining firing alert.
 
@@ -72,7 +72,7 @@ Configure the contact point in Grafana's UI:
 
 1. Open **Alerts & IRM** → **Alerting** → **Notification configuration** → **Contact points**.
 2. Add a contact point and choose the **Webhook** integration.
-3. Set **URL** to `http://<host>:<port>/webhooks/grafana`, using the host and port from `listen_addr` and the path from `webhook_path`. The default `127.0.0.1:8787` only accepts local connections; use a reachable listen address and firewall rules if Grafana runs on another host.
+3. Set **URL** to `http://10.44.0.12:8787/webhooks/grafana`, using the host and port from `listen_addr` and the path from `webhook_path`. The default `10.44.0.12:8787` binds the EasyTier VPN interface; adjust it and the firewall if Grafana runs elsewhere.
 4. Set the HTTP method to **POST**.
 5. Set **HMAC Signature Secret** to the exact value stored in `vault_grafana_webhook_hmac_secret`.
 6. Set **HMAC Signature Header** to `X-Grafana-Alerting-Signature` or the configured `signature_header` value.
