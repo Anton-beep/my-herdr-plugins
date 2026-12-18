@@ -24,6 +24,7 @@ import (
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/router"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/service"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/snapshot"
+	"github.com/Anton-beep/my-herdr-plugins/shared/agentorigin"
 	"github.com/Anton-beep/my-herdr-plugins/shared/executil"
 )
 
@@ -164,7 +165,12 @@ func runServeContextWithLogger(parent context.Context, getenv func(string) strin
 
 	prompts := prompt.NewStore(filepath.Join(configDir, "prompts"))
 	client := herdr.NewClient(herdrBin)
-	spawnAction := spawnagent.New(client, prompts)
+	var originStore *agentorigin.Store
+	if cfg.AgentOriginDir != "" {
+		originStore = &agentorigin.Store{Dir: cfg.AgentOriginDir}
+	}
+	spawnAction := spawnagent.New(client, prompts, originStore)
+	spawnAction.Logger = logger
 	registry := action.NewRegistry(spawnAction, ignore.New())
 
 	route, err := router.New(cfg.Routes, registry)

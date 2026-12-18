@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,9 +18,11 @@ import (
 	"time"
 
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/action"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/event"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/herdr"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/prompt"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/render"
+	"github.com/Anton-beep/my-herdr-plugins/shared/agentorigin"
 )
 
 const actionName = "spawn_agent"
@@ -41,11 +44,14 @@ type Params struct {
 type Action struct {
 	client  *herdr.Client
 	prompts *prompt.Store
+	origins *agentorigin.Store
+	Logger  *log.Logger
 }
 
-// New returns a spawn_agent action backed by client and prompts.
-func New(client *herdr.Client, prompts *prompt.Store) *Action {
-	return &Action{client: client, prompts: prompts}
+// New returns a spawn_agent action backed by client, prompts, and an optional
+// origin store.
+func New(client *herdr.Client, prompts *prompt.Store, origins *agentorigin.Store) *Action {
+	return &Action{client: client, prompts: prompts, origins: origins}
 }
 
 // Name returns the registry name of the action.
@@ -150,6 +156,7 @@ func (a *Action) Prepare(req action.Request) (action.Prepared, error) {
 		agentKind: agentKind,
 		agentName: agentName,
 		prompt:    renderedPrompt,
+		origin:    originFromEvent(req.Event),
 	}, nil
 }
 
@@ -207,6 +214,14 @@ func (a *Action) Execute(ctx context.Context, preparedValue action.Prepared) err
 	if err := a.client.PromptAgent(ctx, agentName, p.prompt); err != nil {
 		return fmt.Errorf("execute %s: %w", actionName, err)
 	}
+	if a.origins != nil {
+		origin := p.origin
+		origin.PaneID = paneID
+		origin.Agent = agentName
+		if err := a.origins.Put(origin); err != nil {
+			a.logger().Printf("record agent origin: %v", err)
+		}
+	}
 	return nil
 }
 
@@ -216,6 +231,7 @@ type prepared struct {
 	agentKind string
 	agentName string
 	prompt    string
+	origin    agentorigin.Origin
 }
 
 type compiledParams struct {
@@ -223,6 +239,50 @@ type compiledParams struct {
 	cwd       *render.Template
 	agentKind *render.Template
 	agentName *render.Template
+}
+
+func (a *Action) logger() *log.Logger {
+	if a.Logger != nil {
+		return a.Logger
+	}
+	return log.Default()
+}
+
+func originFromEvent(ev event.Event) agentorigin.Origin {
+	return agentorigin.Origin{
+		Source:      strings.TrimSpace(ev.Source),
+		Kind:        strings.TrimSpace(ev.Kind),
+		EventID:     strings.TrimSpace(ev.ID),
+		AlertName:   stringField(ev.Fields, "labels", "alertname"),
+		Severity:    stringField(ev.Fields, "labels", "severity"),
+		Summary:     stringField(ev.Fields, "annotations", "summary"),
+		Fingerprint: stringField(ev.Fields, "fingerprint"),
+		StartsAt:    stringField(ev.Fields, "startsAt"),
+	}
+}
+
+func stringField(fields map[string]any, path ...string) string {
+	var current any = fields
+	for _, key := range path {
+		switch node := current.(type) {
+		case map[string]any:
+			value, ok := node[key]
+			if !ok {
+				return ""
+			}
+			current = value
+		case map[string]string:
+			value, ok := node[key]
+			if !ok {
+				return ""
+			}
+			current = value
+		default:
+			return ""
+		}
+	}
+	value, _ := current.(string)
+	return strings.TrimSpace(value)
 }
 
 func decodeParams(raw json.RawMessage) (Params, error) {

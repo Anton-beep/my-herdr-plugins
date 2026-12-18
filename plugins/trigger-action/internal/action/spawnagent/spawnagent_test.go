@@ -1,12 +1,14 @@
 package spawnagent
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,11 +16,13 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/action"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/event"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/herdr"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/prompt"
+	"github.com/Anton-beep/my-herdr-plugins/shared/agentorigin"
 )
 
 type fakeResponse struct {
@@ -177,7 +181,7 @@ func TestValidateRejectsMissingAndUnknownParams(t *testing.T) {
 	writeFile(t, filepath.Join(promptsDir, "investigate.md"), "Investigate {{ .labels.alertname }}")
 	writeFile(t, filepath.Join(root, "escape.md"), "escaped prompt")
 
-	a := New(herdr.NewClient("herdr-does-not-exist"), prompt.NewStore(promptsDir))
+	a := New(herdr.NewClient("herdr-does-not-exist"), prompt.NewStore(promptsDir), nil)
 
 	cases := []struct {
 		name       string
@@ -264,7 +268,7 @@ func TestPrepareRendersTemplatesAndDefaultAgentName(t *testing.T) {
 	writeFile(t, filepath.Join(promptsDir, "investigate.md"),
 		"Investigate {{ .labels.alertname }} zone={{ .labels.zone }} url={{ .dashboardURL }}")
 
-	a := New(herdr.NewClient("herdr-does-not-exist"), prompt.NewStore(promptsDir))
+	a := New(herdr.NewClient("herdr-does-not-exist"), prompt.NewStore(promptsDir), nil)
 	if a.Name() != "spawn_agent" {
 		t.Fatalf("Name() = %q, want %q", a.Name(), "spawn_agent")
 	}
@@ -396,7 +400,7 @@ func TestPrepareRejectsMissingCwdAndBadTemplateBeforeHerdr(t *testing.T) {
 			promptsDir := t.TempDir()
 			writeFile(t, filepath.Join(promptsDir, "investigate.md"), tc.promptContent)
 			bin, logPath := newFakeHerdr(t, nil)
-			a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir))
+			a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir), nil)
 
 			_, err := a.Prepare(action.Request{
 				Event:  defaultEvent(),
@@ -422,7 +426,7 @@ func TestPrepareRejectsInvalidAgentName(t *testing.T) {
 	cwd := t.TempDir()
 	promptsDir := t.TempDir()
 	writeFile(t, filepath.Join(promptsDir, "investigate.md"), "Investigate {{ .labels.alertname }}")
-	a := New(herdr.NewClient("herdr-does-not-exist"), prompt.NewStore(promptsDir))
+	a := New(herdr.NewClient("herdr-does-not-exist"), prompt.NewStore(promptsDir), nil)
 
 	cases := []struct {
 		name      string
@@ -471,7 +475,7 @@ func TestExecuteReusesExistingWorkspaceAndCreatesTab(t *testing.T) {
 		"agent start":  {stdout: successStart},
 		"agent prompt": {stdout: successPrompt},
 	})
-	a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir))
+	a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir), nil)
 
 	if err := a.Execute(context.Background(), prepareForTest(t, a, baseParams(cwd))); err != nil {
 		t.Fatalf("Execute() error = %v", err)
@@ -507,7 +511,7 @@ func TestExecuteCreatesMissingWorkspace(t *testing.T) {
 		"agent start":  {stdout: successStart},
 		"agent prompt": {stdout: successPrompt},
 	})
-	a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir))
+	a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir), nil)
 
 	if err := a.Execute(context.Background(), prepareForTest(t, a, baseParams(cwd))); err != nil {
 		t.Fatalf("Execute() error = %v", err)
@@ -535,7 +539,7 @@ func TestExecuteAmbiguousWorkspaceFails(t *testing.T) {
 			stdout: `{"id":"cli:workspace:list","result":{"type":"workspace_list","workspaces":[{"workspace_id":"w1","label":"infra"},{"workspace_id":"w2","label":"infra"}]}}`,
 		},
 	})
-	a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir))
+	a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir), nil)
 
 	err := a.Execute(context.Background(), prepareForTest(t, a, baseParams(cwd)))
 	if err == nil {
@@ -605,7 +609,7 @@ func TestExecutePropagatesServerNotRunning(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			bin, logPath := newFakeHerdr(t, tc.responses)
-			a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir))
+			a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir), nil)
 			prepared := prepareForTest(t, a, baseParams(cwd))
 
 			err := a.Execute(context.Background(), prepared)
@@ -652,7 +656,7 @@ func TestExecuteTruncatesLongAgentNameForCollisionSuffix(t *testing.T) {
 		"agent start":    {stdout: successStart},
 		"agent prompt":   {stdout: successPrompt},
 	})
-	a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir))
+	a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir), nil)
 	params := baseParams(cwd)
 	params.AgentName = base
 	if err := a.Execute(context.Background(), prepareForTest(t, a, params)); err != nil {
@@ -673,9 +677,132 @@ func TestExecuteTruncatesLongAgentNameForCollisionSuffix(t *testing.T) {
 	assertHerdrCalls(t, readHerdrCalls(t, logPath), wantCalls)
 }
 
+func originTestEvent() event.Event {
+	return event.Event{
+		Source: "grafana",
+		Kind:   "alert.firing",
+		ID:     "c6eadffa33fcdf37:2026-01-02T03:04:05Z",
+		Fields: map[string]any{
+			"labels":      map[string]string{"alertname": " High CPU ", "severity": " critical "},
+			"annotations": map[string]string{"summary": " CPU usage above 95% "},
+			"fingerprint": "c6eadffa33fcdf37",
+			"startsAt":    "2026-01-02T03:04:05Z",
+		},
+	}
+}
+
+func originTestWant() agentorigin.Origin {
+	return agentorigin.Origin{
+		Source:      "grafana",
+		Kind:        "alert.firing",
+		EventID:     "c6eadffa33fcdf37:2026-01-02T03:04:05Z",
+		AlertName:   "High CPU",
+		Severity:    "critical",
+		Summary:     "CPU usage above 95%",
+		Fingerprint: "c6eadffa33fcdf37",
+		StartsAt:    "2026-01-02T03:04:05Z",
+	}
+}
+
+func TestPrepareExtractsAgentOriginFields(t *testing.T) {
+	cwd := t.TempDir()
+	promptsDir := t.TempDir()
+	writeFile(t, filepath.Join(promptsDir, "investigate.md"), "Investigate {{ .labels.alertname }}")
+	a := New(herdr.NewClient("herdr-does-not-exist"), prompt.NewStore(promptsDir), nil)
+
+	preparedValue, err := a.Prepare(action.Request{
+		Event:  originTestEvent(),
+		Params: mustMarshal(t, baseParams(cwd)),
+	})
+	if err != nil {
+		t.Fatalf("Prepare() error = %v", err)
+	}
+	p, ok := preparedValue.(prepared)
+	if !ok {
+		t.Fatalf("Prepare() returned %T, want spawnagent.prepared", preparedValue)
+	}
+	if want := originTestWant(); p.origin != want {
+		t.Errorf("prepared.origin = %+v, want %+v", p.origin, want)
+	}
+}
+
+func TestExecuteRecordsAgentOrigin(t *testing.T) {
+	cwd := t.TempDir()
+	promptsDir := t.TempDir()
+	writeFile(t, filepath.Join(promptsDir, "investigate.md"), "Investigate {{ .labels.alertname }}")
+
+	bin, _ := newFakeHerdr(t, map[string]fakeResponse{
+		"agent list":     {stdout: successAgentList},
+		"workspace list": {stdout: successWorkspaceList},
+		"tab create":     {stdout: successTabCreate},
+		"agent start":    {stdout: successStart},
+		"agent prompt":   {stdout: successPrompt},
+	})
+	store := &agentorigin.Store{Dir: filepath.Join(t.TempDir(), "origins")}
+	a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir), store)
+	paramsRaw := mustMarshal(t, baseParams(cwd))
+	if err := a.Validate(paramsRaw); err != nil {
+		t.Fatalf("Validate() error = %v", err)
+	}
+	preparedValue, err := a.Prepare(action.Request{Event: originTestEvent(), Params: paramsRaw})
+	if err != nil {
+		t.Fatalf("Prepare() error = %v", err)
+	}
+	if err := a.Execute(context.Background(), preparedValue); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+
+	got, found, err := store.Get("w1:p1")
+	if err != nil {
+		t.Fatalf("store.Get() error = %v", err)
+	}
+	if !found {
+		t.Fatal("store.Get() found = false, want true")
+	}
+	if got.RecordedAt.IsZero() {
+		t.Error("recorded_at is zero, want non-zero")
+	}
+	got.RecordedAt = time.Time{}
+	want := originTestWant()
+	want.PaneID = "w1:p1"
+	want.Agent = "alert-c6eadffa-f5edb4"
+	if got != want {
+		t.Errorf("stored origin = %+v, want %+v", got, want)
+	}
+}
+
+func TestExecuteIgnoresAgentOriginWriteFailure(t *testing.T) {
+	cwd := t.TempDir()
+	promptsDir := t.TempDir()
+	writeFile(t, filepath.Join(promptsDir, "investigate.md"), "Investigate {{ .labels.alertname }}")
+
+	bin, logPath := newFakeHerdr(t, map[string]fakeResponse{
+		"agent list":     {stdout: successAgentList},
+		"workspace list": {stdout: successWorkspaceList},
+		"tab create":     {stdout: successTabCreate},
+		"agent start":    {stdout: successStart},
+		"agent prompt":   {stdout: successPrompt},
+	})
+	blockedDir := filepath.Join(t.TempDir(), "blocked")
+	writeFile(t, blockedDir, "not a directory")
+	var logs bytes.Buffer
+	a := New(herdr.NewClient(bin), prompt.NewStore(promptsDir), &agentorigin.Store{Dir: blockedDir})
+	a.Logger = log.New(&logs, "", 0)
+
+	if err := a.Execute(context.Background(), prepareForTest(t, a, baseParams(cwd))); err != nil {
+		t.Fatalf("Execute() error = %v, want nil", err)
+	}
+	if !strings.Contains(logs.String(), "agent origin") {
+		t.Errorf("log output = %q, want agent origin warning", logs.String())
+	}
+	if calls := readHerdrCalls(t, logPath); len(calls) != 5 {
+		t.Errorf("herdr calls = %d, want 5", len(calls))
+	}
+}
+
 func TestExecuteRejectsUnexpectedPreparedType(t *testing.T) {
 	bin, logPath := newFakeHerdr(t, nil)
-	a := New(herdr.NewClient(bin), prompt.NewStore(t.TempDir()))
+	a := New(herdr.NewClient(bin), prompt.NewStore(t.TempDir()), nil)
 
 	err := a.Execute(context.Background(), "not prepared")
 	if err == nil {
