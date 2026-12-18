@@ -96,6 +96,7 @@ sequenceDiagram
     participant S as systemd --user
     participant L as run-service.sh
     participant A as serve
+    participant N as snapshot.Store
     H->>E: ./bin/trigger-action ensure-service with plugin env
     E->>E: Require CONFIG_DIR, STATE_DIR, ROOT, BIN_PATH, SOCKET_PATH
     E->>F: Write run-service.sh atomically mode 0700
@@ -104,10 +105,22 @@ sequenceDiagram
     S->>L: ExecStart launcher
     L->>L: Export captured env vars; omit HERDR_ENV
     L->>A: exec <plugin root>/bin/trigger-action serve
-    A->>A: Load config.json, prompt templates, dedupe state
+    A->>A: Load config.json, prompt templates, validate routes, open dedupe state
+    A->>N: snapshot.Open(runtime_state.json path, trigger descriptor, routes)
+    N->>F: Read previous runtime_state.json best-effort
+    alt Previous snapshot valid
+        N->>N: Inherit last_triggered_at by trigger id; reset routes, recent events, timestamps
+    else Missing or corrupt previous snapshot
+        N-->>A: Log warning; continue with fresh snapshot
+    end
+    N->>F: Write runtime_state.json atomically mode 0600
+    A->>N: Start heartbeat goroutine
     A->>A: Start Grafana HTTP trigger and watchdog
     S-->>E: Restart command finished
     E-->>H: Exit 0; failure is reported if systemctl fails
+    loop Every 5 seconds
+        N->>F: Update heartbeat_at and rewrite runtime_state.json
+    end
     loop Every 5 seconds
         A->>H: Ping over HERDR_SOCKET_PATH (2s timeout)
         H-->>A: pong
@@ -115,6 +128,8 @@ sequenceDiagram
 ```
 
 `ensure-service` performs no existence checks on the unit or service state. If the unit is missing or `systemctl` fails, the hook returns an error and exits `1` with systemctl output capped at 4096 bytes. The unit's `Restart=on-failure` and `RestartSec=2` cause systemd to retry a failed `serve` start, but not a clean exit `0` after Herdr disappears.
+
+The snapshot store is constructed after config, prompt, router, and dedupe validation succeeds; a missing or corrupt previous snapshot only logs a warning and starts fresh. Startup writes the initial snapshot, and later writes occur on trigger activity, event outcomes, and every 5-second heartbeat. During shutdown `serve` closes the heartbeat goroutine without requiring a final snapshot write, because the panel infers staleness from heartbeat age. Snapshot write failures are logged and swallowed, leaving the in-memory snapshot authoritative for later retries.
 
 ## Scenario 5: Grafana webhook to engine to `spawn_agent`
 
@@ -223,7 +238,68 @@ sequenceDiagram
 
 The duplicate branch accepts the webhook with `200` and refreshes the dedupe timestamp so an alert that keeps firing and repeating stays suppressed while active. No route matched is also accepted with `200` and records nothing. Preparation failures abort the whole batch before any action runs. Execution failures stop the batch; earlier successful alerts remain recorded in dedupe, while the failed alert and later alerts are retried by Grafana. The HTTP handler waits for the action result even though action contexts derive from the service base context rather than the request context.
 
-## Scenario 6: Watchdog shutdown and error handling
+The trigger handler wrapper records `last_triggered_at` when the trigger hands a non-empty firing batch to the engine; resolved-only or ignored payloads do not set it. Observer callbacks record each event outcome with route/action attribution where the event reached a route selection, but observer and snapshot write failures are logged and swallowed so they never change HTTP status codes, dedupe entries, or action results; see Scenario 6.
+
+## Scenario 6: Trigger activity and event outcomes through the observer
+
+The service wraps the engine handler with `snapshot.Store.Handler`, so a non-empty event batch updates the trigger's `last_triggered_at` before the engine runs and each observed event outcome appends to the bounded recent-event ring. A nil observer disables callbacks without changing engine behavior.
+
+```mermaid
+sequenceDiagram
+    participant T as Grafana trigger
+    participant W as Store.Handler wrapper
+    participant P as snapshot.Store
+    participant E as engine.Engine
+    participant D as dedupe.Store
+    participant R as router.Router
+    participant A as Action
+    T->>W: handle(ctx, events)
+    alt Empty batch
+        W->>E: HandleEvents(ctx, events)
+    else Non-empty batch
+        W->>P: RecordTriggerActivity(triggerID)
+        P->>P: Set last_triggered_at, persist; log and retain in memory on write failure
+        W->>E: HandleEvents(ctx with trigger ID, events)
+    end
+    loop For each event in batch
+        E->>D: Seen(key)
+        alt Duplicate (stored or earlier in batch)
+            E->>P: ObserveEvent(outcome=duplicate, no route/action)
+            P->>P: Append recent event, trim to newest 20, persist
+        else Dedupe check fails before routing
+            E->>P: ObserveEvent(outcome=failed, error, no route/action)
+            P->>P: Append recent event, trim to newest 20, persist
+            E-->>W: error; later events not observed
+        else No route matches
+            E->>P: ObserveEvent(outcome=unmatched, no route/action)
+            P->>P: Append recent event, trim to newest 20, persist
+        else Route matches
+            E->>R: Route(event) returns Invocation(RouteIndex, Action, Params)
+            E->>A: Prepare(request)
+            alt Preparation or missing action fails
+                E->>P: ObserveEvent(outcome=failed, route index, action, error)
+                E-->>W: error; no speculative records for prepared-but-unexecuted events
+            else Prepared
+                Note over E: All events prepared before any execution
+            end
+        end
+    end
+    loop For each prepared action in order
+        E->>A: Execute(actionCtx, prepared)
+        alt Execution or dedupe Record fails
+            E->>P: ObserveEvent(outcome=failed, route index, action, error)
+            E-->>W: error; stop batch
+        else Succeeded
+            E->>D: Record(key)
+            E->>P: ObserveEvent(outcome=succeeded, route index, action)
+            P->>P: Append recent event, trim to newest 20, persist
+        end
+    end
+```
+
+Observer/store failures are logged and swallowed by the engine; engine return values, dedupe entries, and action results do not change. Events that never reach an outcome are not recorded with speculative route or action data. The wrapper attaches the trigger ID to the engine context so duplicate and unmatched outcomes attribute to the active trigger instead of falling back to the event source.
+
+## Scenario 7: Watchdog shutdown and error handling
 
 While running, the watchdog pings the default Herdr Unix socket immediately and then every 5 seconds with a 2-second timeout. Four consecutive failures mean the server is gone and initiate graceful shutdown with exit status `0`.
 
@@ -263,6 +339,45 @@ sequenceDiagram
     end
 ```
 
+## Scenario 8: Trigger TUI panel polling, refresh, staleness, and error after valid
+
+`trigger-action panel` validates `HERDR_PLUGIN_STATE_DIR`, constructs the model with the snapshot file reader, detects the color profile and dark background, and runs the Bubble Tea program on the alternate screen. The model polls every second and on `r`; it derives `running` when `now - heartbeat_at <= 15s`, `offline/stale` after that, and `snapshot error` when no valid snapshot is loaded or the latest load failed.
+
+```mermaid
+sequenceDiagram
+    participant U as Operator
+    participant M as panel.Model
+    participant R as snapshot.ReadFile
+    participant F as runtime_state.json
+    U->>M: Open triggers pane / trigger-action panel
+    M->>R: ReadFile(path)
+    alt Valid version 1 snapshot
+        R-->>M: Snapshot
+        M->>M: Store snapshot, lastValidAt; clear loadErr; render tabs
+    else Missing or invalid snapshot (first load)
+        R-->>M: error
+        M->>M: Render no-snapshot or snapshot-error frame with path
+    end
+    loop Every 1 second and on r
+        M->>R: ReadFile(path)
+        alt Valid snapshot
+            R-->>M: Snapshot
+            M->>M: Update snapshot and lastValidAt; clear banner
+            M->>M: Header running if heartbeat age <= 15s, else offline/stale
+        else Error after a valid snapshot
+            R-->>M: error (missing, corrupt, or unsupported version)
+            M->>M: Retain last snapshot; set loadErr; show banner with last valid age; keep polling
+        else Error with no valid snapshot
+            R-->>M: error
+            M->>M: Keep explicit error frame; keep polling
+        end
+    end
+    U->>M: q / Ctrl+C (or SIGINT/SIGTERM)
+    M-->>U: Restore terminal, exit 0
+```
+
+The panel never writes the snapshot or reads `config.json`; it only displays what the running service last wrote. A valid load after an error clears the banner, and a stale heartbeat keeps the last snapshot visible with an `offline/stale` badge. Errors are wrapped and capped at 512 bytes for display.
+
 ## Error paths
 
 | Failure | Where it surfaces | Result |
@@ -285,3 +400,10 @@ sequenceDiagram
 | Other action or dedupe persistence failure | `trigger-action` engine or action | HTTP `500`; failed alert records no dedupe entry; earlier successful alerts remain recorded. |
 | Herdr socket unavailable for 4 consecutive pings (about 20 seconds) | `trigger-action` watchdog to `serve` | HTTP server drains up to 15 seconds, remaining actions canceled, exit `0`; systemd does not restart on success. |
 | Trigger listen error or unexpected watchdog error | `trigger-action` `main.go` | Stderr error, exit `1`; systemd retries after 2 seconds. |
+| Previous snapshot missing or corrupt at service startup | `trigger-action` `internal/snapshot.Open` | Warning logged (`load previous runtime snapshot: ...`); service starts with fresh routes, events, timestamps, and heartbeat; `last_triggered_at` is not inherited. |
+| Snapshot write failure at startup, heartbeat, activity, or outcome recording | `trigger-action` `internal/snapshot` | Error logged (`write runtime snapshot: ...`, `record trigger activity ...`, or `observe event outcome: ...`) and swallowed; in-memory snapshot stays authoritative and later writes retry; webhook status codes, dedupe, and action results are unchanged. |
+| `panel` missing `HERDR_PLUGIN_STATE_DIR` or passed extra arguments | `trigger-action` `main.go` | Stderr `panel: ...` error, exit `1`, before the TUI starts. |
+| `panel` clean quit (`q`/Ctrl+C) or `SIGINT`/`SIGTERM` | `trigger-action` `panel.go` | Terminal restored, exit `0`; unexpected Bubble Tea program errors wrap with `panel: ` and exit `1`. |
+| Missing snapshot when panel starts or while no valid snapshot has loaded | `trigger-action` `internal/panel` | `no runtime snapshot yet` frame with path and start/restart hint; panel keeps polling and stays running. |
+| Corrupt or unsupported-version snapshot with no valid snapshot loaded | `trigger-action` `internal/panel` / `snapshot.ReadFile` | `snapshot error` frame with path and error (unknown version names got/expected version); panel stays running and keeps polling. |
+| Corrupt, missing, or unsupported snapshot after a valid load | `trigger-action` `internal/panel` | Last valid snapshot remains visible with a persistent error banner and `last valid` age; header badge becomes `snapshot error`; polling continues and a later valid load clears the banner. |

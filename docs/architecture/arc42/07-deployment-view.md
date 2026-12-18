@@ -5,7 +5,7 @@
 | Environment | Location | Purpose | Components |
 |-------------|----------|---------|------------|
 | Local development | Linux/WSL2 workstation | Develop, build, and test plugins and documentation. | Go toolchain, Ansible core, `uv` + Zensical, temporary config/state directories, fake `herdr` and `systemctl` commands, and fake Unix sockets for verification. |
-| User runtime | Herdr installation on Linux (or macOS for `telegram-notify` only) | Run installed plugins, deliver Telegram notifications, and serve signed Grafana webhooks through the trigger-action engine. | Herdr runtime, `telegram-notify` plugin checkout and binary, `trigger-action` plugin checkout and binary, rendered `config.json` and `prompts/` in Herdr's plugin config directories, `systemd --user` with the installed `herdr-trigger-action-plugin.service` unit, launcher and dedupe state in `HERDR_PLUGIN_STATE_DIR`. |
+| User runtime | Herdr installation on Linux (or macOS for `telegram-notify` only) | Run installed plugins, deliver Telegram notifications, serve signed Grafana webhooks through the trigger-action engine, and show live trigger status in a Herdr pane. | Herdr runtime, `telegram-notify` plugin checkout and binary, `trigger-action` plugin checkout and binary, rendered `config.json` and `prompts/` in Herdr's plugin config directories, `systemd --user` with the installed `herdr-trigger-action-plugin.service` unit, launcher, dedupe state, and `runtime_state.json` in `HERDR_PLUGIN_STATE_DIR`, and the trigger TUI panel opened from the `triggers` manifest pane. |
 | External services | Network | Send alert webhooks and deliver Telegram messages. | Grafana alerting webhook sender, Telegram Bot API, and the user's Telegram chat. |
 | Documentation preview | Local workstation | Preview docs at `http://localhost:8000`. | `uv run --with-requirements docs/requirements.txt zensical serve`. |
 
@@ -24,6 +24,8 @@ There are no staging or production servers managed by this repository.
 | Trigger-action systemd user unit | Playbook renders `ansible/templates/herdr-trigger-action-plugin.service.j2` | `$XDG_CONFIG_HOME/systemd/user/herdr-trigger-action-plugin.service` (default `~/.config/systemd/user/herdr-trigger-action-plugin.service`), mode `0644`, directory mode `0700`; no `[Install]` section. |
 | Stable launcher `run-service.sh` | Herdr startup hook `./bin/trigger-action ensure-service` | `$HERDR_PLUGIN_STATE_DIR/run-service.sh`, mode `0700`, atomically replaced via temp file and rename on each hook run. |
 | Dedupe state `grafana_dedupe.json` | `trigger-action serve` at runtime | `$HERDR_PLUGIN_STATE_DIR/grafana_dedupe.json`, mode `0600`, atomic temp-file-plus-rename writes; pruned on load and save for entries older than 7 days. |
+| Runtime snapshot `runtime_state.json` | `trigger-action serve` at runtime after startup validation | `$HERDR_PLUGIN_STATE_DIR/runtime_state.json`, version `1`, mode `0600`, atomic temp-file-plus-rename writes on startup, trigger activity, event outcomes, and every 5-second heartbeat; read-only for the TUI panel and never created by Ansible. Startup inherits `last_triggered_at` by trigger `id` from a valid previous snapshot and rebuilds routes, recent events, service timestamps, and heartbeat. |
+| Manifest pane entrypoint `triggers` | Declared in `plugins/trigger-action/herdr-plugin.toml` | Herdr terminal pane titled `Trigger Action`, default placement `overlay`, command `["./bin/trigger-action", "panel"]`; opened from Herdr's plugin pane UI or with `herdr plugin pane open --plugin my-herdr-plugins.trigger-action --entrypoint triggers`, with placement override `--placement split|tab|zoomed|popup|overlay`. |
 | Static documentation site | `uv run --with-requirements docs/requirements.txt zensical build --strict` | `site/` in the working tree; gitignored and never committed. |
 
 The playbook calculates the trigger-action state directory from the same XDG rules Herdr uses: `$XDG_STATE_HOME/herdr/plugins/my-herdr-plugins.trigger-action`, or `$HOME/.local/state/herdr/plugins/my-herdr-plugins.trigger-action` when `XDG_STATE_HOME` is unset. The unit's `ExecStart` is the `run-service.sh` path inside that directory, which must match the `HERDR_PLUGIN_STATE_DIR` that Herdr injects into the startup hook where `ensure-service` writes the launcher.
@@ -52,15 +54,20 @@ flowchart LR
         Launcher["run-service.sh"]
         Engine["trigger-action serve"]
         Dedupe["grafana_dedupe.json"]
+        Snapshot["runtime_state.json"]
+        Panel["trigger-action panel (TUI pane)"]
         Herdr -->|done event hook| TelegramPlugin
         Unit --> Systemd
         Systemd -->|ExecStart| Launcher
         Launcher --> Engine
         Engine --> Dedupe
+        Engine -->|writes atomically mode 0600| Snapshot
         Engine -->|CLI workspace/tab/agent| Herdr
         Herdr -->|startup hook ensure-service| TriggerPlugin
         TriggerPlugin -->|atomically writes launcher| Launcher
         TriggerPlugin -->|systemctl --user restart| Systemd
+        Herdr -->|pane entrypoint triggers| Panel
+        Panel -->|reads every 1s and on r| Snapshot
         TriggerConfig --> Engine
     end
     Repo -->|manual plugin install| TelegramPlugin
@@ -84,6 +91,10 @@ flowchart LR
 - `serve` loads `config.json` and prompt templates once at startup and caches compiled templates per process. After config, prompt, or unit changes, rerun the playbook and restart Herdr or run `systemctl --user restart herdr-trigger-action-plugin.service` manually.
 - The service exits `0` when the default Herdr socket disappears for about 20 seconds or on `SIGTERM`/`SIGINT` after draining in-flight HTTP handlers for up to 15 seconds. Because the unit uses `Restart=on-failure`, it does not restart after exit `0` and waits for the next Herdr startup hook.
 - Inspect service logs with `journalctl --user -u herdr-trigger-action-plugin.service -f`; application logs use stderr with prefix `trigger-action: ` and go to journald.
+- Open the trigger panel with `herdr plugin pane open --plugin my-herdr-plugins.trigger-action --entrypoint triggers` or from Herdr's plugin pane UI. The manifest default placement is `overlay`; add `--placement split|tab|zoomed|popup|overlay` to override it. The panel requires only `HERDR_PLUGIN_STATE_DIR` and never reads `config.json`.
+- `serve` writes `$HERDR_PLUGIN_STATE_DIR/runtime_state.json` at startup after validation, on trigger activity and event outcomes, and every 5 seconds as a heartbeat. The panel polls it every second and on `r`; the service shows `running` while `now - heartbeat_at <= 15s` and `offline/stale` after that, while still displaying the last snapshot.
+- The runtime snapshot is mode `0600` and contains only non-secret active route/params and bounded operational metadata; it excludes the HMAC secret, signature headers, prompt source and rendered text, full event fields, and unbounded errors. The service is its only writer; the panel is read-only.
+- Panel troubleshooting: `no runtime snapshot yet` means start or restart the service so `serve` writes the file; `offline/stale` means the service stopped, restarted, or lost its Herdr socket heartbeat (check journald); `snapshot error` means the latest load failed (missing, corrupt, or unsupported) and, after a previously valid load, the last valid snapshot stays visible with a banner until a later valid write; a missing or corrupt previous snapshot only logs a warning and starts the service fresh. Snapshot write failures are logged and swallowed and do not alter webhook behavior.
 - Dedupe state persists across restarts in `$HERDR_PLUGIN_STATE_DIR/grafana_dedupe.json`; a corrupt or unreadable file is a fatal startup error, and removing it clears dedupe history.
 - Real plugin installation, Grafana contact-point changes, and any change to the user's Herdr or systemd configuration remain manual and explicitly requested actions.
 - All Go packages share the repository-root `go.mod`. Edits under `shared/` require no module refresh or copied vendor tree; rerun `go test ./...` and `go vet ./...` from the repository root or affected directories. Herdr's managed GitHub checkout keeps the repository root, so manifest builds from `plugins/<name>/` resolve the root `go.mod` and `shared/` packages.

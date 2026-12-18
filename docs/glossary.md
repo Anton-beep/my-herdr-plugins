@@ -39,13 +39,16 @@ This glossary defines the shared ubiquitous language used across the repository'
 :   A directory under `plugins/<name>/` that Herdr can install independently from the repository, containing a manifest, build command, runtime command, source packages, tests, and README. Plugin packages belong to the repository-root Go module. See [Add a plugin](how-to/add-a-plugin.md).
 
 `Plugin manifest`
-:   The `herdr-plugin.toml` file that declares a plugin's identity, version, minimum Herdr version, supported platforms, build command, event hooks, and startup hooks. See [Configuration reference](reference/configuration.md) and [Trigger Action Reference](reference/trigger-action.md).
+:   The `herdr-plugin.toml` file that declares a plugin's identity, version, minimum Herdr version, supported platforms, build command, event hooks, startup hooks, and panes. See [Configuration reference](reference/configuration.md) and [Trigger Action Reference](reference/trigger-action.md).
 
 `Prompt file`
 :   A Go `text/template` file containing the prompt submitted to a spawned agent. Source files live gitignored in `ansible/prompts/`, Ansible copies them to `$HERDR_PLUGIN_CONFIG_DIR/prompts/` with mode `0600`, and routes reference them by relative filename in `prompt_file`. See [Configure Trigger Action](how-to/configure-trigger-action.md) and [Trigger Action Reference](reference/trigger-action.md).
 
 `Route`
 :   An ordered trigger-action rule with `match`, `action`, and `params` that maps an event to one action; routes are evaluated in list order, the first match wins, and an omitted or empty `match` is a catch-all. See [Trigger Action Engine](explanation/trigger-action-engine.md) and [Trigger Action Reference](reference/trigger-action.md).
+
+`Runtime snapshot`
+:   Version 1 JSON state file at `$HERDR_PLUGIN_STATE_DIR/runtime_state.json`, mode `0600`, written atomically by `trigger-action serve` as the only writer and read by the trigger TUI panel; the service also reads the previous file best-effort at startup for `last_triggered_at` inheritance. It holds service start and heartbeat times, active triggers with optional `schedule`, `next_check`, and `last_triggered_at`, ordered active routes, and the newest 20 event outcomes for the current service run; the service is `running` while `now - heartbeat_at <= 15s` and otherwise `offline/stale`. On startup, each current trigger inherits `last_triggered_at` by trigger `id` from the previous snapshot while routes, recent events, service timestamps, and heartbeat are rebuilt fresh; a missing or corrupt previous file logs a warning and starts fresh, and unknown versions are rejected by the panel with a `snapshot error` state. It never contains the Grafana HMAC secret, signature headers, prompt source or rendered text, full event fields, or unbounded error output. See [Trigger Action Reference](reference/trigger-action.md), [Trigger Action Engine](explanation/trigger-action-engine.md), and [ADR-0009](decisions/0009-observe-trigger-action-with-snapshot-and-tui-panel.md).
 
 `Shared module`
 :   The shared packages under `shared/` inside the repository's single root Go module `github.com/Anton-beep/my-herdr-plugins`: `configfile`, `atomicfile`, and `executil`. Herdr retains the repository root in its managed plugin checkout, so plugin builds import these packages directly without vendored copies. See [ADR-0008](decisions/0008-use-one-root-go-module.md) and [Conventions](reference/conventions.md).
@@ -55,6 +58,9 @@ This glossary defines the shared ubiquitous language used across the repository'
 
 `Trigger`
 :   A long-running event source implementing `Name` and `Run` that emits normalized `Event` batches to the trigger-action engine. The Grafana webhook server is the first trigger. See [Trigger Action Engine](explanation/trigger-action-engine.md) and [Trigger Action Reference](reference/trigger-action.md).
+
+`Trigger TUI panel`
+:   Read-only Bubble Tea terminal UI opened from the Herdr plugin pane entrypoint `triggers` via `./bin/trigger-action panel`, which requires only `HERDR_PLUGIN_STATE_DIR`. It polls the runtime snapshot every second and on `r`, renders `Triggers`, `Routes`, and `Events` tabs with a persistent service-state header, and exposes no mutating controls: it only displays the snapshot and never triggers actions, edits config, or writes state. See [Trigger Action Reference](reference/trigger-action.md), [Configure Trigger Action](how-to/configure-trigger-action.md), and [ADR-0009](decisions/0009-observe-trigger-action-with-snapshot-and-tui-panel.md).
 
 `Trigger-action engine`
 :   The long-lived `serve` process of the `trigger-action` plugin that verifies webhooks, deduplicates firing alerts, routes events, and executes actions in Herdr. It runs in the `herdr-trigger-action-plugin.service` systemd user service started by the Herdr startup hook and exits when the default Herdr socket disappears. See [Trigger Action Engine](explanation/trigger-action-engine.md), [Configure Trigger Action](how-to/configure-trigger-action.md), [Trigger Action Reference](reference/trigger-action.md), and [ADR-0006](decisions/0006-supervise-trigger-action-with-systemd-user-service.md).

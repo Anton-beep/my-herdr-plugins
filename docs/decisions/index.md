@@ -16,3 +16,4 @@ ADRs are immutable once accepted. To change a decision, create a new numbered AD
 | 0006 | [Supervise trigger-action with a systemd user service](0006-supervise-trigger-action-with-systemd-user-service.md) | Accepted | 2026-12-17 |
 | 0007 | [Share Go helpers through a vendored shared module](0007-share-go-code-through-vendored-shared-module.md) | Superseded by [0008](0008-use-one-root-go-module.md) | 2026-12-17 |
 | 0008 | [Use one root Go module for plugins and shared helpers](0008-use-one-root-go-module.md) | Accepted | 2026-12-17 |
+| 0009 | [Observe trigger-action with a runtime snapshot and TUI panel](0009-observe-trigger-action-with-snapshot-and-tui-panel.md) | Accepted | 2026-12-17 |
