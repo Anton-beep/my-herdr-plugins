@@ -19,3 +19,4 @@ ADRs are immutable once accepted. To change a decision, create a new numbered AD
 | 0009 | [Observe trigger-action with a runtime snapshot and TUI panel](0009-observe-trigger-action-with-snapshot-and-tui-panel.md) | Accepted | 2026-12-17 |
 | 0010 | [Delay done notifications by five minutes](0010-delay-done-notifications.md) | Accepted; extended by [0011](0011-notify-on-blocked-status.md) | 2026-12-17 |
 | 0011 | [Notify on blocked status](0011-notify-on-blocked-status.md) | Accepted | 2026-12-18 |
+| 0012 | [Report triggered agent origin and output in Telegram](0012-report-triggered-agent-origin-in-telegram.md) | Accepted | 2026-12-18 |

@@ -5,7 +5,7 @@
 | Environment | Location | Purpose | Components |
 |-------------|----------|---------|------------|
 | Local development | Linux/WSL2 workstation | Develop, build, and test plugins and documentation. | Go toolchain, Ansible core, `uv` + Zensical, temporary config/state directories, fake `herdr` and `systemctl` commands, and fake Unix sockets for verification. |
-| User runtime | Herdr installation on Linux (or macOS for `telegram-notify` only) | Run installed plugins, deliver Telegram notifications, serve signed Grafana webhooks through the trigger-action engine, and show live trigger status in a Herdr pane. | Herdr runtime, `telegram-notify` plugin checkout and binary, `trigger-action` plugin checkout and binary, rendered `config.json` and `prompts/` in Herdr's plugin config directories, `systemd --user` with the installed `herdr-trigger-action-plugin.service` unit, launcher, dedupe state, and `runtime_state.json` in `HERDR_PLUGIN_STATE_DIR`, and the trigger TUI panel opened from the `triggers` manifest pane. |
+| User runtime | Herdr installation on Linux (or macOS for `telegram-notify` only) | Run installed plugins, deliver Telegram notifications, serve signed Grafana webhooks through the trigger-action engine, and show live trigger status in a Herdr pane. | Herdr runtime, `telegram-notify` plugin checkout and binary, `trigger-action` plugin checkout and binary, rendered `config.json` and `prompts/` in Herdr's plugin config directories, shared `agent_origin_dir` origin records, `systemd --user` with the installed `herdr-trigger-action-plugin.service` unit, launcher, dedupe state, and `runtime_state.json` in `HERDR_PLUGIN_STATE_DIR`, and the trigger TUI panel opened from the `triggers` manifest pane. |
 | External services | Network | Send alert webhooks and deliver Telegram messages. | Grafana alerting webhook sender, Telegram Bot API, and the user's Telegram chat. |
 | Documentation preview | Local workstation | Preview docs at `http://localhost:8000`. | `uv run --with-requirements docs/requirements.txt zensical serve`. |
 
@@ -25,6 +25,7 @@ There are no staging or production servers managed by this repository.
 | Stable launcher `run-service.sh` | Herdr startup hook `./bin/trigger-action ensure-service` | `$HERDR_PLUGIN_STATE_DIR/run-service.sh`, mode `0700`, atomically replaced via temp file and rename on each hook run. |
 | Dedupe state `grafana_dedupe.json` | `trigger-action serve` at runtime | `$HERDR_PLUGIN_STATE_DIR/grafana_dedupe.json`, mode `0600`, atomic temp-file-plus-rename writes; pruned on load and save for entries older than 7 days. |
 | Runtime snapshot `runtime_state.json` | `trigger-action serve` at runtime after startup validation | `$HERDR_PLUGIN_STATE_DIR/runtime_state.json`, version `1`, mode `0600`, atomic temp-file-plus-rename writes on startup, trigger activity, event outcomes, and every 5-second heartbeat; read-only for the TUI panel and never created by Ansible. Startup inherits `last_triggered_at` by trigger `id` from a valid previous snapshot and rebuilds routes, recent events, service timestamps, and heartbeat. |
+| Shared agent origin records | `trigger-action serve` after a successful `spawn_agent` prompt | Files under `agent_origin_dir` (from `herdr_agent_origin_dir`), mode `0600` in a mode-`0700` directory, atomic writes through `shared/atomicfile`, 7-day TTL; read and deleted by `telegram-notify` after its 5-minute recheck and a successful `done` send. |
 | Manifest pane entrypoint `triggers` | Declared in `plugins/trigger-action/herdr-plugin.toml` | Herdr terminal pane titled `Trigger Action`, default placement `overlay`, command `["./bin/trigger-action", "panel"]`; opened from Herdr's plugin pane UI or with `herdr plugin pane open --plugin my-herdr-plugins.trigger-action --entrypoint triggers`, with placement override `--placement split|tab|zoomed|popup|overlay`. |
 | Static documentation site | `uv run --with-requirements docs/requirements.txt zensical build --strict` | `site/` in the working tree; gitignored and never committed. |
 
@@ -55,6 +56,7 @@ flowchart LR
         Engine["trigger-action serve"]
         Dedupe["grafana_dedupe.json"]
         Snapshot["runtime_state.json"]
+        OriginDir[("agent_origin_dir origin files")]
         Panel["trigger-action panel (TUI pane)"]
         Herdr -->|done or blocked event hook| TelegramPlugin
         Unit --> Systemd
@@ -62,6 +64,8 @@ flowchart LR
         Launcher --> Engine
         Engine --> Dedupe
         Engine -->|writes atomically mode 0600| Snapshot
+        Engine -->|writes per-pane origin after prompt| OriginDir
+        OriginDir -->|read and delete after recheck| TelegramPlugin
         Engine -->|CLI workspace/tab/agent| Herdr
         Herdr -->|startup hook ensure-service| TriggerPlugin
         TriggerPlugin -->|atomically writes launcher| Launcher
@@ -76,6 +80,7 @@ flowchart LR
     Build -.->|same build commands| TriggerPlugin
     Ansible -->|config-dir + render config.json| TelegramConfig
     Ansible -->|config-dir + render config.json + copy prompts| TriggerConfig
+    Ansible -->|create shared origin dir mode 0700| OriginDir
     Ansible -->|render unit + daemon-reload when changed| Unit
     Ansible -->|herdr plugin config-dir| Herdr
     TelegramPlugin -->|HTTPS sendMessage| Telegram["Telegram Bot API"]
@@ -84,9 +89,10 @@ flowchart LR
 
 ## Operational notes
 
-- `telegram-notify` has no service to start or stop. Herdr launches the binary per matching event, and each run reads `config.json` fresh, so credential rotation only requires editing the vault and re-running the playbook with no Herdr restart. A `done` or `blocked` event keeps its event-hook process alive for the 5-minute delay before the final state check and notification.
+- `telegram-notify` has no service to start or stop. Herdr launches the binary per matching event, and each run reads `config.json` fresh, so credential rotation only requires editing the vault and re-running the playbook with no Herdr restart. A `done` or `blocked` event keeps its event-hook process alive for the 5-minute delay before the final state check and notification; if `agent_origin_dir` is configured, `telegram-notify` reads the shared origin record and recent output for `done` messages.
+- The playbook creates the shared `herdr_agent_origin_dir` directory with mode `0700` and renders its path as `agent_origin_dir` into both plugin configs. `trigger-action` writes per-pane origin records there after prompt submission, and `telegram-notify` reads and deletes them after its recheck and successful `done` send. The origin record and output read are best-effort; failures do not suppress notifications or fail a spawn.
 - `trigger-action` setup is manual and ordered: install/link the plugin in Herdr, create gitignored prompt files under `ansible/prompts/`, fill `vault_grafana_webhook_hmac_secret` with `ansible-vault edit`, edit non-secret variables in `ansible/group_vars/all/trigger-action.yml`, and run `ansible-playbook playbook.yml` from `ansible/`.
-- The playbook writes trigger-action `config.json`, copies prompt files, renders the `systemd --user` unit, and runs `systemctl --user daemon-reload` only when the unit template changed. It never enables, starts, or restarts the service.
+- The playbook writes trigger-action `config.json`, copies prompt files, creates the shared origin directory, renders the `systemd --user` unit, and runs `systemctl --user daemon-reload` only when the unit template changed. It never enables, starts, or restarts the service.
 - Start or restart Herdr so the startup hook runs `./bin/trigger-action ensure-service`. The hook writes `$HERDR_PLUGIN_STATE_DIR/run-service.sh` and runs `systemctl --user restart herdr-trigger-action-plugin.service`. A manual service restart works only after a start hook has written the launcher.
 - `serve` loads `config.json` and prompt templates once at startup and caches compiled templates per process. After config, prompt, or unit changes, rerun the playbook and restart Herdr or run `systemctl --user restart herdr-trigger-action-plugin.service` manually.
 - The service exits `0` when the default Herdr socket disappears for about 20 seconds or on `SIGTERM`/`SIGINT` after draining in-flight HTTP handlers for up to 15 seconds. Because the unit uses `Restart=on-failure`, it does not restart after exit `0` and waits for the next Herdr startup hook.

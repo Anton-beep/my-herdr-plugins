@@ -28,11 +28,13 @@ A context snapshot accompanies the event in `HERDR_PLUGIN_CONTEXT_JSON`. It carr
 
 A notification is a short text message built from the event and context. The agent label is chosen by fallback: `display_agent` from the event, then `agent`, then `focused_pane_agent` from the context, and finally the literal `Agent`. The location line similarly falls back from workspace label to workspace id and from tab label to tab id, joining whatever is available with ` · `. When no location data exists, the line is omitted. These fallbacks keep the message useful even when Herdr's optional fields are absent.
 
+When the agent was spawned by `trigger-action` and `agent_origin_dir` is configured, `telegram-notify` looks up the pane's shared origin record after its final state recheck and appends a trigger block with the alert or trigger source, name, severity, summary, fingerprint, and start time. For `done`, it also reads the last 200 terminal lines through `shared/agentoutput` and appends them under `Agent output:`; `blocked` messages include only the trigger block. The record is deleted after a successful `done` send. Missing or unreadable records, output-read failures, and delete failures are logged and do not suppress the notification.
+
 ## Credentials, configuration, and rendering
 
-The plugin needs two credentials at runtime: a Telegram bot token and a chat id. They are kept separate from the plugin source. The repository stores them encrypted in Ansible Vault, and an Ansible playbook renders them into the Herdr-assigned config directory as `config.json`. At runtime the plugin only knows about the config directory injected by Herdr; it does not know about Ansible or the vault.
+The plugin needs two credentials at runtime: a Telegram bot token and a chat id, plus an optional `agent_origin_dir` path for shared origin records. Credentials are kept separate from the plugin source. The repository stores them encrypted in Ansible Vault, and an Ansible playbook renders them into the Herdr-assigned config directory as `config.json`. At runtime the plugin only knows about the config directory injected by Herdr; it does not know about Ansible or the vault.
 
-This separation gives each side a single concern. The plugin has a simple JSON contract (`telegram_bot_token` and `telegram_chat_id`) and reads it on every invocation. The repository's Ansible layer owns secret encryption, validation, directory discovery, and file permissions. Because the plugin rereads the file each time it runs, rotating credentials requires re-running the playbook but not restarting Herdr.
+This separation gives each side a single concern. The plugin has a simple JSON contract (`telegram_bot_token`, `telegram_chat_id`, and optional `agent_origin_dir`) and reads it on every invocation. The repository's Ansible layer owns secret encryption, validation, directory discovery, and file permissions, and creates the shared origin directory with mode `0700`. Because the plugin rereads the file each time it runs, rotating credentials requires re-running the playbook but not restarting Herdr.
 
 ## Concept relationships
 
@@ -41,11 +43,15 @@ graph LR
     Owner["Repository owner"] -->|encrypts| Vault["Ansible Vault"]
     Vault -->|vars| Playbook["Ansible playbook"]
     Playbook -->|renders config.json| ConfigDir["Herdr plugin config directory"]
+    Playbook -->|creates shared origin dir| OriginDir[("agent_origin_dir")]
     ConfigDir -->|read on invocation| Plugin["telegram-notify plugin"]
+    TriggerAction["trigger-action plugin"] -->|writes origin record after prompt| OriginDir
+    OriginDir -->|lookup and consume after recheck| Plugin
     Herdr["Herdr runtime"] -->|pane.agent_status_changed + context| Plugin
     Plugin -->|herdr agent get status + state_change_seq| Herdr
+    Plugin -->|herdr agent read output for done| Herdr
     Plugin -->|after 5 min if still done or blocked and unchanged| BotAPI["Telegram Bot API"]
     BotAPI -->|message| Chat["Telegram chat"]
 ```
 
-The inputs to the plugin are separate: Herdr supplies the event, context, and live agent state, while the rendered config directory supplies credentials. When the event status is neither `done` nor `blocked`, the plugin exits successfully without consulting the context, Herdr's CLI, or the Telegram API. For a `done` or `blocked` event, a five-minute wait and a second state read gate whether the Telegram API is contacted, as explored in the [Request Lifecycle](request-lifecycle.md).
+The inputs to the plugin are separate: Herdr supplies the event, context, live agent state, and recent terminal output, the rendered config directory supplies credentials and the shared origin path, and `trigger-action` supplies origin records for agents it spawned. When the event status is neither `done` nor `blocked`, the plugin exits successfully without consulting the context, Herdr's CLI, or the Telegram API. For a `done` or `blocked` event, a five-minute wait and a second state read gate whether the Telegram API is contacted, as explored in the [Request Lifecycle](request-lifecycle.md).

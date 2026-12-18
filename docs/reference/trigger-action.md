@@ -10,7 +10,7 @@ Manifest path: `plugins/trigger-action/herdr-plugin.toml`.
 |-------|-------|
 | `id` | `my-herdr-plugins.trigger-action` |
 | `name` | `Trigger Action` |
-| `version` | `0.2.0` |
+| `version` | `0.3.0` |
 | `min_herdr_version` | `0.9.5` |
 | `description` | `Run configurable actions in Herdr from external triggers.` |
 | `platforms` | `["linux"]` |
@@ -34,7 +34,7 @@ Loads config, prompts, and dedupe state once, runs the Grafana webhook server an
 | Variable | Required | Default | Behavior |
 |----------|----------|---------|----------|
 | `HERDR_PLUGIN_CONFIG_DIR` | Yes | None | Directory containing `config.json` and `prompts/`. |
-| `HERDR_PLUGIN_STATE_DIR` | Yes | None | Directory containing `grafana_dedupe.json` and `runtime_state.json`. |
+| `HERDR_PLUGIN_STATE_DIR` | Yes | None | Directory containing `grafana_dedupe.json` and `runtime_state.json`. Shared agent-origin records use the separately configured `agent_origin_dir`. |
 | `HERDR_SOCKET_PATH` | Yes | None | Unix socket path pinged by the watchdog and used by Herdr CLI commands through inherited environment. |
 | `HERDR_BIN_PATH` | No | `herdr` | Executable invoked for Herdr CLI calls. |
 
@@ -70,6 +70,7 @@ Path: `$HERDR_PLUGIN_CONFIG_DIR/config.json`. The service reads it once at start
 |-----|------|----------|---------|-------|
 | `listen_addr` | String | Yes | None | Must be non-empty after trimming. Used as the HTTP listen address, for example `127.0.0.1:8787`. |
 | `webhook_path` | String | No | `/webhooks/grafana` | Empty uses the default; otherwise must start with `/`. |
+| `agent_origin_dir` | String | No | Empty (disabled) | Leading and trailing whitespace is trimmed. When non-empty, must be an absolute path. Directory where `spawn_agent` records each pane's trigger origin for `telegram-notify` through `shared/agentorigin`. |
 | `grafana` | Object | Yes | None | Holds webhook verification settings. |
 | `grafana.hmac_secret` | String | Yes | None | Must be non-empty after trimming. Errors name the config path and field but never include the value. |
 | `grafana.signature_header` | String | No | `X-Grafana-Alerting-Signature` | Header name carrying the hex HMAC-SHA256 signature. Empty uses the default. |
@@ -317,6 +318,7 @@ When `agent_name` is empty, the default name is `alert-<first 8 chars of fingerp
 3. `herdr tab create --workspace <workspace_id> --cwd <cwd> --no-focus` and read `result.root_pane.pane_id`.
 4. `herdr agent start <agent_name> --kind <agent_kind> --pane <pane_id>`.
 5. `herdr agent prompt <agent_name> <prompt>` with the rendered prompt as one argv value, without `--wait`, and without a shell.
+6. After the prompt succeeds, if `agent_origin_dir` is configured, write the pane's origin record through `shared/agentorigin` with `source`, `kind`, `event_id`, `alert_name` (`labels.alertname`), `severity` (`labels.severity`), `summary` (`annotations.summary`), `fingerprint`, `starts_at`, the pane ID, and the chosen agent name. Origin write failures are logged and do not fail the action.
 
 The client decodes each Herdr CLI success envelope `{ "id": ..., "result": ... }`. Non-zero exits are parsed as stderr JSON error envelopes `{ "id": ..., "error": { "code": ..., "message": ... } }`; the code `server_not_running` maps to `ErrServerNotRunning`, which produces HTTP 503, and other codes or messages produce action errors that produce HTTP 500. The whole action runs under a 90-second context derived from the service's detached action base context, not the HTTP request context; the HTTP handler still waits for the action result. If a Herdr step fails, no dedupe entry is recorded so Grafana can retry. A retry after a partial failure can leave a partially created workspace, tab, or agent in place.
 
@@ -356,6 +358,7 @@ Run Ansible commands from `ansible/`, which uses `ansible/ansible.cfg` with `inv
 | `vault_grafana_webhook_hmac_secret` | `ansible/group_vars/all/vault.yml` (encrypted) | Required; vault placeholder is empty | Must be non-empty after trimming and string coercion before the playbook calls Herdr. Rendered into `grafana.hmac_secret`. Never stored in `trigger-action.yml` or committed in plaintext. |
 | `trigger_action_routes` | `ansible/group_vars/all/trigger-action.yml` | Required; default contains two `ignore` routes for the opal-vpn scan-cardinality alert titles followed by a catch-all `spawn_agent` route | Must contain at least one route and is rendered into `routes`. The default catch-all route uses workspace `opal-vpn`, cwd `/home/usr/1progr/1MY/opal-vpn`, agent kind `pi`, and prompt file `investigate-generic.md`. |
 | `herdr_bin` | `ansible/group_vars/all/vars.yml` (plaintext) | Default `herdr` | Invoked as `{{ herdr_bin }} plugin config-dir my-herdr-plugins.trigger-action` to locate the config directory; override with `-e herdr_bin=...` for temporary test executables. |
+| `herdr_agent_origin_dir` | `ansible/group_vars/all/vars.yml` (plaintext) | Default `{{ (lookup('env', 'XDG_STATE_HOME') or (lookup('env', 'HOME') ~ '/.local/state')) }}/my-herdr-plugins/agent-origins` | Shared origin-record directory rendered into both plugin configs as `agent_origin_dir` and created by the playbook with mode `0700`. |
 | `trigger_action_plugin_id` | `ansible/group_vars/all/trigger-action.yml` | `my-herdr-plugins.trigger-action` | Plugin id used in config-dir lookup and the systemd unit launcher path. |
 | `trigger_action_systemd_user_dir` | `ansible/group_vars/all/trigger-action.yml` | `{{ (lookup('env', 'XDG_CONFIG_HOME') or (lookup('env', 'HOME') ~ '/.config')) }}/systemd/user` | Destination directory for the unit file; created with mode `0700`. |
 
@@ -365,15 +368,15 @@ Ansible files:
 
 | Path | Purpose |
 |------|---------|
-| `ansible/group_vars/all/vars.yml` | Non-secret shared variables such as `herdr_bin`. |
+| `ansible/group_vars/all/vars.yml` | Non-secret shared variables such as `herdr_bin` and `herdr_agent_origin_dir`. |
 | `ansible/group_vars/all/trigger-action.yml` | Non-secret trigger-action variables `trigger_action_plugin_id`, `trigger_action_systemd_user_dir`, and `trigger_action_routes`. |
 | `ansible/group_vars/all/vault.yml` | Vault-encrypted `vault_grafana_webhook_hmac_secret`. |
-| `ansible/templates/trigger-action-config.json.j2` | Renders `config.json` with the vault secret, hardcoded single-use defaults, and routes. |
+| `ansible/templates/trigger-action-config.json.j2` | Renders `config.json` with the vault secret, `agent_origin_dir`, hardcoded single-use defaults, and routes. |
 | `ansible/templates/herdr-trigger-action-plugin.service.j2` | Renders the systemd user unit with the computed launcher path. |
 | `ansible/prompts/` | Gitignored operator prompt source files; copied to `$HERDR_PLUGIN_CONFIG_DIR/prompts/`. |
 | `ansible/playbook.yml` | Tagged `trigger-action` tasks for assertions, config directory discovery, config and unit rendering, prompt copying, and conditional daemon reload. |
 
-Playbook tasks tagged `trigger-action` perform these actions in order: assert the vault secret and routes are present; locate the config directory with `{{ herdr_bin }} plugin config-dir {{ trigger_action_plugin_id }}`; ensure the config directory mode `0700`; render `config.json` mode `0600`; ensure `$HERDR_PLUGIN_CONFIG_DIR/prompts` mode `0700`; stat `{{ playbook_dir }}/prompts`; find files there when present; copy each basename into the runtime prompts directory mode `0600`; ensure the systemd user directory mode `0700`; render the unit mode `0644`; and run `systemctl --user daemon-reload` when the unit changed. No task enables, starts, or restarts the service.
+Playbook tasks tagged `trigger-action` perform these actions in order: assert the vault secret and routes are present; ensure the shared `herdr_agent_origin_dir` directory exists with mode `0700`; locate the config directory with `{{ herdr_bin }} plugin config-dir {{ trigger_action_plugin_id }}`; ensure the config directory mode `0700`; render `config.json` mode `0600`; ensure `$HERDR_PLUGIN_CONFIG_DIR/prompts` mode `0700`; stat `{{ playbook_dir }}/prompts`; find files there when present; copy each basename into the runtime prompts directory mode `0600`; ensure the systemd user directory mode `0700`; render the unit mode `0644`; and run `systemctl --user daemon-reload` when the unit changed. No task enables, starts, or restarts the service.
 
 ## Errors and exit statuses
 
@@ -395,3 +398,4 @@ The binary logs errors to stderr with the prefix `trigger-action: ` and no times
 | `panel` missing, corrupt, or unsupported-version snapshot | None (panel keeps running) | Error frame or banner described in [TUI panel](#tui-panel); polling continues and the panel never exits on snapshot errors. |
 | `serve` previous runtime snapshot missing, corrupt, or unsupported version | None (service keeps running) | Warning logged (`load previous runtime snapshot: ...`); service starts fresh instead of failing. |
 | `serve` runtime snapshot write or observer callback failure | None (service keeps running) | Logged (`write runtime snapshot: ...`, `record trigger activity ...`, `observe event outcome: ...`) and swallowed; in-memory snapshot remains authoritative; webhook status codes, dedupe records, and action results are unchanged. |
+| `serve` `spawn_agent` origin-record write failure | None (action still succeeds) | Logged (`record agent origin: ...`) and swallowed; no dedupe change, so the spawned agent and report remain; `telegram-notify` falls back to the base message without trigger details. |

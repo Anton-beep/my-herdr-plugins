@@ -7,7 +7,7 @@ This reference records the coding, packaging, secrets, and documentation convent
 | Path | Rule |
 |------|------|
 | `plugins/<name>/` | One plugin per kebab-case directory: manifest, source packages, tests, and README. Its Go packages belong to the repository-root module; no nested `go.mod`, `go.sum`, or `vendor/`. |
-| `shared/` | Shared Go packages (`configfile`, `atomicfile`, `executil`) inside the root module. |
+| `shared/` | Shared Go packages (`configfile`, `atomicfile`, `executil`, `agentorigin`, `agentoutput`, `telegram`) inside the root module. |
 | `go.mod` | The single root Go module `github.com/Anton-beep/my-herdr-plugins` for all plugin and shared packages. |
 | `ansible/` | Vault-encrypted credentials, inventory, configuration, playbook, and config templates. Ansible commands run from this directory. |
 | `docs/` | Markdown documentation source. Build output is never committed. |

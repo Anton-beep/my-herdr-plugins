@@ -4,7 +4,7 @@ This page explains how a Herdr agent status change becomes a Telegram message, a
 
 ## Overview
 
-Herdr invokes the plugin binary once per matched event. Events whose status is neither `done` nor `blocked` are short-lived: the binary reads config and the event and exits without contacting Herdr's agent state or Telegram. A `done` or `blocked` event keeps the hook process alive for 5 minutes: it reads the live agent state through the Herdr CLI, waits, rechecks the state, and sends only if the same status is still unchanged. There is no daemon, queue, or retained state between invocations.
+Herdr invokes the plugin binary once per matched event. Events whose status is neither `done` nor `blocked` are short-lived: the binary reads config and the event and exits without contacting Herdr's agent state or Telegram. A `done` or `blocked` event keeps the hook process alive for 5 minutes: it reads the live agent state through the Herdr CLI, waits, rechecks the state, and sends only if the same status is still unchanged. For an agent whose trigger origin was recorded by `trigger-action`, the handler looks up that origin after the recheck, reads the agent's recent terminal output for `done`, and appends the trigger and output to the message. There is no daemon, queue, or retained state between invocations.
 
 ```mermaid
 sequenceDiagram
@@ -13,7 +13,9 @@ sequenceDiagram
     participant C as internal/config
     participant N as internal/notify
     participant R as Herdr CLI
-    participant T as internal/telegram
+    participant O as shared/agentorigin
+    participant U as shared/agentoutput
+    participant T as shared/telegram
     participant A as Telegram Bot API
     H->>M: Run hook with event, context, config-dir, HERDR_BIN_PATH env
     M->>C: Load(<config dir>/config.json)
@@ -35,11 +37,25 @@ sequenceDiagram
             N->>R: herdr agent get <pane_id>
             R-->>N: agent_status and state_change_seq
             alt Still same status with same state_change_seq
-                N->>T: SendMessage(token, chatID, text)
+                opt agent_origin_dir configured
+                    N->>O: Get(pane_id)
+                    O-->>N: origin or absent/error
+                end
+                opt origin found and event status done
+                    N->>U: Read(pane_id, 200)
+                    U->>R: herdr agent read pane_id --source recent-unwrapped --lines 200 --format text
+                    R-->>U: recent terminal output
+                    U-->>N: output or error
+                end
+                N->>N: enrich and split message chunks
+                N->>T: SendMessage(token, chatID, chunk) for each chunk
                 T->>A: POST /bot<token>/sendMessage
                 A-->>T: HTTP response
-                alt 2xx response
+                alt 2xx response for all chunks
                     T-->>N: nil
+                    opt origin found and event status done
+                        N->>O: Delete(pane_id)
+                    end
                     N-->>M: true, nil
                     M-->>H: Exit 0
                 else Non-2xx or transport error
@@ -63,7 +79,7 @@ When a pane's agent status changes, Herdr matches its manifest event hook and st
 
 ### 2. Main loads configuration
 
-The entrypoint requires `HERDR_PLUGIN_CONFIG_DIR` and loads `config.json` before looking at the event. Loading first means invalid or missing credentials fail immediately and consistently, even for events that would not notify. `internal/config` trims both strings, rejects empty values, and keeps credential values out of error messages.
+The entrypoint requires `HERDR_PLUGIN_CONFIG_DIR` and loads `config.json` before looking at the event. Loading first means invalid or missing credentials fail immediately and consistently, even for events that would not notify. `internal/config` trims strings, rejects empty credential values, validates that optional `agent_origin_dir` is an absolute path when set, and keeps credential values out of error messages. When `agent_origin_dir` is empty or absent, origin enrichment is disabled and the base message is sent.
 
 ### 3. Event parsing and status gating
 
@@ -81,14 +97,16 @@ If the agent's live status still matches the event status, the handler waits 5 m
 
 After the delay, the handler queries `herdr agent get <pane_id>` again. It sends only when the live status is still the event status and `state_change_seq` matches the initial read, proving the status has remained unchanged for the full delay. If the live status differs, the agent was seen or moved to another status, the status repeated (new `state_change_seq`), or the agent disappeared, the hook exits `0` silently. The formatter applies the agent and location fallback chain and uses `✅ <agent> finished` for `done` or `⚠️ <agent> blocked` for `blocked` as the first line.
 
+When `agent_origin_dir` is configured, the handler then reads the per-pane `agentorigin` record. If found, it appends a trigger block with the Grafana alert or generic source/kind, optional alert name, severity, summary, fingerprint, start time, or event ID. For `done`, it reads the last 200 terminal lines through `shared/agentoutput` and appends an `Agent output:` block; `blocked` messages keep the trigger block only. Missing or unreadable origin records and output-read errors are logged and fall back to the base or trigger-only message rather than failing the notification. The origin record is deleted only after all chunks of a `done` message are sent successfully.
+
 ### 7. Telegram delivery
 
-`internal/telegram.Client` posts JSON to `<base>/bot<token>/sendMessage` with the chat id, message text, and `disable_web_page_preview: true`. The client uses a 10-second timeout and reads at most 4096 bytes of a non-2xx response body for the error message. On transport failure it unwraps `*url.Error` and reports only the underlying error, because the request URL contains the bot token. The token is never logged by the application.
+`shared/telegram.Client` posts JSON to `<base>/bot<token>/sendMessage` with the chat id, message text, and `disable_web_page_preview: true`. The client uses a 10-second timeout and reads at most 4096 bytes of a non-2xx response body for the error message. On transport failure it unwraps `*url.Error` and reports only the underlying error, because the request URL contains the bot token. The token is never logged by the application. The handler sends each chunk produced by `shared/telegram.SplitMessage`, so long enriched messages arrive as multiple messages of at most 4096 UTF-16 code units.
 
 ### 8. Error reporting and exit status
 
-A successful send, a skipped `done` or `blocked` event, or an ignored non-accepted event exits `0` silently. Any failure — missing config directory, unreadable or invalid config, empty credentials, malformed event JSON, missing `pane_id` on a `done` or `blocked` event, malformed context JSON on a `done` or `blocked` event, a failed `herdr agent get` query, or Telegram failure — is printed to stderr once with the `telegram-notify: ` prefix and exits `1`. Herdr records that failure in its plugin command log.
+A successful send, a skipped `done` or `blocked` event, or an ignored non-accepted event exits `0` silently, except that origin lookup, agent-output read, and origin delete failures emit a warning on stderr prefixed `telegram-notify: ` while the notification still sends. Any failure — missing config directory, unreadable or invalid config, empty credentials, non-absolute `agent_origin_dir`, malformed event JSON, missing `pane_id` on a `done` or `blocked` event, malformed context JSON on a `done` or `blocked` event, a failed `herdr agent get` query, or Telegram failure — is printed to stderr once with the `telegram-notify: ` prefix and exits `1`. Herdr records that failure in its plugin command log.
 
 ## Rationale and trade-offs
 
-The design stays event-driven: there is no polling loop, background daemon, or plugin-owned seen-state. The five-minute wait is implemented inside the hook process, so Herdr already tracks and logs the command, but each `done` or `blocked` event holds one plugin command process open for the delay (Herdr's plugin command log records it when it finishes). If the Herdr server stops during the wait, that pending notification is lost and not replayed. Delivery remains best-effort with no retries or durable queue, and config is reread on every invocation rather than cached, which removes any need to restart Herdr after rotating credentials.
+The design stays event-driven: there is no polling loop, background daemon, or plugin-owned seen-state. The five-minute wait is implemented inside the hook process, so Herdr already tracks and logs the command, but each `done` or `blocked` event holds one plugin command process open for the delay (Herdr's plugin command log records it when it finishes). If the Herdr server stops during the wait, that pending notification is lost and not replayed. Delivery remains best-effort with no retries or durable queue, and config is reread on every invocation rather than cached, which removes any need to restart Herdr after rotating credentials. Origin enrichment is also best-effort: the shared record is a per-pane file written by `trigger-action` and consumed by `telegram-notify`, and failures fall back to the existing message rather than blocking delivery.

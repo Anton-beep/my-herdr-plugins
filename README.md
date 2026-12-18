@@ -8,8 +8,8 @@ Setting up this repository does not install, link, or enable any plugin in your 
 
 ## Plugins
 
-- `telegram-notify` — sends a Telegram message when a coding agent has finished unseen work (`done`) or is blocked (`blocked`) and has remained in that status for 5 minutes.
-- `trigger-action` — receives signed Grafana alert webhooks and spawns coding agents in configured Herdr workspaces with templated prompts.
+- `telegram-notify` — sends a Telegram message when a coding agent has finished unseen work (`done`) or is blocked (`blocked`) and has remained in that status for 5 minutes; when the agent was spawned by `trigger-action`, the message includes the triggering alert and, for `done`, the agent's recent output.
+- `trigger-action` — receives signed Grafana alert webhooks, spawns coding agents in configured Herdr workspaces with templated prompts, and records each spawned agent's trigger origin for `telegram-notify`.
 
 After the repository is published, install each plugin manually from its subdirectory, for example:
 

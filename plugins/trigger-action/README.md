@@ -9,7 +9,8 @@ The webhook engine runs in a systemd user service. Herdr's plugin startup hook w
 - The manifest declares one startup hook, `["./bin/trigger-action", "ensure-service"]`, and one `[[panes]]` entrypoint `triggers` (`["./bin/trigger-action", "panel"]`, default placement `overlay`). It declares no events or actions.
 - Grafana sends `POST` requests to `http://<listen_addr><webhook_path>` with an HMAC-SHA256 signature over the raw request body.
 - The service verifies the signature, parses firing alerts, ignores resolved alerts, deduplicates episodes in a persistent state file, and evaluates routes in order.
-- The first matching route runs its configured action: `spawn_agent` finds or creates a Herdr workspace by label, opens a tab at the configured `cwd`, starts an agent, and submits the rendered prompt file; `ignore` accepts the alert without running any action or Herdr side effect.
+- The first matching route runs its configured action: `spawn_agent` finds or creates a Herdr workspace by label, opens a tab at the configured `cwd`, starts an agent, submits the rendered prompt file, and records the trigger origin for that pane; `ignore` accepts the alert without running any action or Herdr side effect.
+- `telegram-notify` reads the shared origin record after its 5-minute recheck and reports the trigger plus the agent's terminal output in the existing Telegram message; trigger recording is best-effort and `shared/agentorigin`, `shared/agentoutput`, and `shared/telegram` provide the shared implementation.
 - The service owns `$HERDR_PLUGIN_STATE_DIR/runtime_state.json`, a version 1 snapshot written atomically with mode `0600` containing active triggers, ordered routes, and the newest 20 event outcomes, updated on trigger activity, event outcomes, and a 5-second heartbeat. The `panel` subcommand reads only that snapshot and requires only `HERDR_PLUGIN_STATE_DIR`.
 - Prompt files and non-secret route settings are deployed by Ansible; the prompt files remain Go templates rendered by the service at request time. The HMAC secret is stored only in Ansible Vault.
 
@@ -60,6 +61,8 @@ Run Ansible commands from the repository's `ansible/` directory. The playbook re
 
    The default routes ignore the two opal-vpn scan-cardinality alert titles before the catch-all spawns an agent for every other firing alert.
 
+   The shared `herdr_agent_origin_dir` variable in `ansible/group_vars/all/vars.yml` (default `$XDG_STATE_HOME/my-herdr-plugins/agent-origins` or `$HOME/.local/state/my-herdr-plugins/agent-origins`) sets the directory where `trigger-action` writes agent origin records and `telegram-notify` reads them. The playbook creates it with mode `0700` and renders it as `agent_origin_dir` into both plugin configs.
+
    Single-use runtime defaults are hardcoded in `ansible/templates/trigger-action-config.json.j2`: `listen_addr` (`10.44.0.12:8787`), `webhook_path` (`/webhooks/grafana`), `grafana.signature_header` (`X-Grafana-Alerting-Signature`), `grafana.timestamp_header` (empty), and `grafana.timestamp_max_skew_seconds` (`300`). Edit that template to change them. The service unit's launcher path is computed in `ansible/templates/herdr-trigger-action-plugin.service.j2`.
 
    Put specific label-matching routes before a catch-all route (`match: {}` or an omitted `match`). Routes are checked in order and the first match wins; the catch-all catches every remaining firing alert.
@@ -70,7 +73,7 @@ Run Ansible commands from the repository's `ansible/` directory. The playbook re
    ansible-playbook playbook.yml
    ```
 
-   The playbook asserts that `vault_grafana_webhook_hmac_secret` and at least one route are non-empty, locates the plugin config directory with `{{ herdr_bin }} plugin config-dir my-herdr-plugins.trigger-action`, writes `config.json` with mode `0600`, copies prompt files, writes `$XDG_CONFIG_HOME/systemd/user/herdr-trigger-action-plugin.service` (default `~/.config/systemd/user/herdr-trigger-action-plugin.service`) with mode `0644`, and runs `systemctl --user daemon-reload` when the unit changed. It never enables or starts the service and never restarts a running service. Trigger-action tasks are tagged `trigger-action`; use `--tags trigger-action` to run only these tasks.
+   The playbook asserts that `vault_grafana_webhook_hmac_secret` and at least one route are non-empty, creates the shared `herdr_agent_origin_dir` directory with mode `0700`, locates the plugin config directory with `{{ herdr_bin }} plugin config-dir my-herdr-plugins.trigger-action`, writes `config.json` with mode `0600`, copies prompt files, writes `$XDG_CONFIG_HOME/systemd/user/herdr-trigger-action-plugin.service` (default `~/.config/systemd/user/herdr-trigger-action-plugin.service`) with mode `0644`, and runs `systemctl --user daemon-reload` when the unit changed. It never enables or starts the service and never restarts a running service. Trigger-action tasks are tagged `trigger-action`; use `--tags trigger-action` to run only these tasks.
 
 5. Configure a Grafana webhook contact point as described below, then start or restart Herdr so the startup hook writes the launcher and starts the service. Running `ensure-service` is what creates `$HERDR_PLUGIN_STATE_DIR/run-service.sh`; a manual `systemctl --user restart herdr-trigger-action-plugin.service` only works after the launcher exists. After later config or prompt changes, either restart Herdr or run `systemctl --user restart herdr-trigger-action-plugin.service` manually because `serve` loads config and prompt templates at startup.
 
@@ -199,6 +202,7 @@ The service reads `$HERDR_PLUGIN_CONFIG_DIR/config.json` once at startup. Unknow
 |-----|------|----------|---------|-------|
 | `listen_addr` | String | Yes | None | Non-empty listen address such as `127.0.0.1:8787`. |
 | `webhook_path` | String | No | `/webhooks/grafana` | Must start with `/`. |
+| `agent_origin_dir` | String | No | Empty (disabled) | Absolute path where spawned agent origin records are written for `telegram-notify`; rendered by Ansible from `herdr_agent_origin_dir`. |
 | `grafana.hmac_secret` | String | Yes | None | Non-empty after trimming; errors never include the value. |
 | `grafana.signature_header` | String | No | `X-Grafana-Alerting-Signature` | HTTP header carrying the hex HMAC-SHA256 signature. |
 | `grafana.timestamp_header` | String | No | Empty | When set, requests must include this Unix-seconds header and the signature covers `timestamp + ":" + body`. |
@@ -219,6 +223,7 @@ Example configuration shape:
 {
   "listen_addr": "127.0.0.1:8787",
   "webhook_path": "/webhooks/grafana",
+  "agent_origin_dir": "/home/user/.local/state/my-herdr-plugins/agent-origins",
   "grafana": {
     "hmac_secret": "from Ansible Vault",
     "signature_header": "X-Grafana-Alerting-Signature",
@@ -305,6 +310,7 @@ All validation and template rendering happen before any Herdr workspace, tab, or
 4. `herdr tab create --workspace <workspace_id> --cwd <cwd> --no-focus`.
 5. `herdr agent start <agent_name> --kind <agent_kind> --pane <pane_id>`.
 6. `herdr agent prompt <agent_name> <prompt>` as a single argv value, without `--wait`, so the action returns after submission while the investigation continues.
+7. If `agent_origin_dir` is configured, write the pane's origin record through `shared/agentorigin` after the prompt succeeds. Origin write failures are logged and do not fail the action.
 
 If a live agent already uses the selected name, the action picks the first free name among `<name>-2`, `<name>-3`, and so on, truncating the base so the result stays within 32 characters. The whole action is bounded to 90 seconds and is detached from the HTTP request context, while the HTTP handler still waits for the result to choose its response status. If a Herdr step fails, no dedupe entry is recorded and Grafana can retry; a retry after a partial failure may leave a partially created workspace, tab, or agent in place.
 
@@ -360,6 +366,7 @@ Triggers, routing, actions, and event handling are separate packages; the bounda
 - **Action** (`internal/action`): implement `Name() string`, `Validate(params json.RawMessage) error`, `Prepare(req action.Request) (action.Prepared, error)`, and `Execute(ctx context.Context, prepared action.Prepared) error`. Register the action with `action.NewRegistry` in `runServe`; route config references it by `Name`. `Validate` runs at startup for every route; `Prepare` must finish all validation and rendering before `Execute` performs side effects. `spawn_agent` and `ignore` are registered by default. The panel renders `spawn_agent` params in a fixed order and other actions as pretty-printed JSON.
 - **Engine** (`internal/engine`): serializes batches with one mutex, checks dedupe, routes, prepares all events before executing any action, executes in order, records dedupe keys on success, and bounds each action to 90 seconds on a base context detached from the request. It accepts an optional `Observer` (`SetObserver`; `Observation{Event, RouteIndex, Action, Outcome, Err}` in `internal/engine/observer.go`) that receives `duplicate`, `unmatched`, `succeeded`, or `failed` outcomes with route and action attribution only for route-selected outcomes. A nil observer preserves existing behavior, and observer failures are logged and swallowed.
 - **Runtime snapshot** (`internal/snapshot`): defines version 1 `Snapshot`, `Trigger`, `Route`, and `RecentEvent`; `Store` owns `runtime_state.json`, writes atomically with mode `0600`, implements `engine.Observer` with the newest 20 outcomes and sanitized errors, and wraps trigger handlers to record `last_triggered_at` only for non-empty event batches. `ReadFile` validates version `1` for the panel.
+- **Agent origin** (`shared/agentorigin`): writes one per-pane record after a successful `spawn_agent` prompt and exposes atomic lookup/delete with a 7-day TTL. `telegram-notify` consumes it on `done`; `shared/agentoutput` reads `herdr agent read`, and `shared/telegram` provides the Telegram client and message splitting.
 
 ## Development and verification
 

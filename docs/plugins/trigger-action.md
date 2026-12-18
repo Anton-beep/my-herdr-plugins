@@ -1,6 +1,6 @@
 # Configure Trigger Action
 
-This guide shows you how to configure the `trigger-action` plugin so Grafana can deliver signed alert webhooks to a local systemd user service that spawns coding agents in Herdr or ignores selected alerts. It covers storing the HMAC secret in Ansible Vault, creating prompt files, editing non-secret routes, running the Ansible playbook, configuring the Grafana contact point, starting the service through Herdr, and opening the read-only TUI panel.
+This guide shows you how to configure the `trigger-action` plugin so Grafana can deliver signed alert webhooks to a local systemd user service that spawns coding agents in Herdr or ignores selected alerts, and so `telegram-notify` can report the spawned agent's trigger origin and output in Telegram. It covers storing the HMAC secret in Ansible Vault, creating prompt files, editing non-secret routes, running the Ansible playbook, configuring the Grafana contact point, starting the service through Herdr, and opening the read-only TUI panel.
 
 ## Prerequisites
 
@@ -34,6 +34,7 @@ This guide shows you how to configure the `trigger-action` plugin so Grafana can
    - `trigger_action_routes` is the ordered route list. Each route has `match`, `action`, and optional `params`. Put specific label-matching routes before a catch-all route (`match: {}` or omitted `match`), because routes are evaluated in order and the first match wins. Use `action: "ignore"` with no params to accept matching alerts without spawning an agent; the default configuration has two ignore routes matching the opal-vpn scan-cardinality alert titles before the catch-all spawn route.
    - `trigger_action_systemd_user_dir` is the systemd user unit directory.
    - `trigger_action_plugin_id` is the plugin id used for config discovery and the launcher path.
+   - The shared `herdr_agent_origin_dir` variable in `ansible/group_vars/all/vars.yml` sets the origin-record directory (default `$XDG_STATE_HOME/my-herdr-plugins/agent-origins` or `$HOME/.local/state/my-herdr-plugins/agent-origins`). `trigger-action` records each spawned agent's trigger there and `telegram-notify` reads it.
 
    Single-use runtime defaults are hardcoded in `ansible/templates/trigger-action-config.json.j2`: `listen_addr` (`10.44.0.12:8787`), `webhook_path` (`/webhooks/grafana`), `grafana.signature_header` (`X-Grafana-Alerting-Signature`), `grafana.timestamp_header` (`""`), and `grafana.timestamp_max_skew_seconds` (`300`). Edit that template to change them. The launcher path is computed in `ansible/templates/herdr-trigger-action-plugin.service.j2`.
 
@@ -45,17 +46,19 @@ This guide shows you how to configure the `trigger-action` plugin so Grafana can
    ansible-playbook playbook.yml
    ```
 
-   To run only the trigger-action tasks, use `ansible-playbook playbook.yml --tags trigger-action`. The playbook asserts that `vault_grafana_webhook_hmac_secret` and `trigger_action_routes` are non-empty, calls `herdr plugin config-dir my-herdr-plugins.trigger-action`, writes `config.json` with mode `0600` in the config directory with mode `0700`, creates the runtime prompts directory with mode `0700`, copies prompt files with mode `0600`, renders `$XDG_CONFIG_HOME/systemd/user/herdr-trigger-action-plugin.service` (default `~/.config/systemd/user/herdr-trigger-action-plugin.service`) with mode `0644`, and runs `systemctl --user daemon-reload` when the unit changed. The playbook never enables, starts, or restarts the service.
+   To run only the trigger-action tasks, use `ansible-playbook playbook.yml --tags trigger-action`. The playbook asserts that `vault_grafana_webhook_hmac_secret` and `trigger_action_routes` are non-empty, creates the shared `herdr_agent_origin_dir` directory with mode `0700`, calls `herdr plugin config-dir my-herdr-plugins.trigger-action`, writes `config.json` with mode `0600` in the config directory with mode `0700`, creates the runtime prompts directory with mode `0700`, copies prompt files with mode `0600`, renders `$XDG_CONFIG_HOME/systemd/user/herdr-trigger-action-plugin.service` (default `~/.config/systemd/user/herdr-trigger-action-plugin.service`) with mode `0644`, and runs `systemctl --user daemon-reload` when the unit changed. The playbook never enables, starts, or restarts the service.
 
 5. Verify that the rendered files and unit exist without printing the config contents:
 
    ```bash
    config_dir="$(herdr plugin config-dir my-herdr-plugins.trigger-action)"
    systemd_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-   stat -c '%a %n' "$config_dir" "$config_dir/config.json" "$config_dir/prompts" "$systemd_dir" "$systemd_dir/herdr-trigger-action-plugin.service"
+   state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
+   origin_dir="$state_home/my-herdr-plugins/agent-origins"
+   stat -c '%a %n' "$origin_dir" "$config_dir" "$config_dir/config.json" "$config_dir/prompts" "$systemd_dir" "$systemd_dir/herdr-trigger-action-plugin.service"
    ```
 
-   The config directory, prompts directory, and systemd user directory should report `700`; `config.json` and copied prompt files should report `600`; the unit file should report `644`.
+   The shared origin directory, config directory, prompts directory, and systemd user directory should report `700`; `config.json` and copied prompt files should report `600`; the unit file should report `644`.
 
 6. Configure the Grafana webhook contact point:
 

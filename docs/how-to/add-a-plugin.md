@@ -35,7 +35,7 @@ This guide shows you how to add a new self-contained Herdr plugin to the monorep
    command = ["./bin/<name>"]
    ```
 
-3. Add the plugin packages to the single repository-root Go module (`github.com/Anton-beep/my-herdr-plugins`). Do not run `go mod init` inside `plugins/<name>/`. Plugin import paths are `github.com/Anton-beep/my-herdr-plugins/plugins/<name>/...`, and shared packages are imported directly from `github.com/Anton-beep/my-herdr-plugins/shared/...` (`configfile`, `atomicfile`, and `executil`).
+3. Add the plugin packages to the single repository-root Go module (`github.com/Anton-beep/my-herdr-plugins`). Do not run `go mod init` inside `plugins/<name>/`. Plugin import paths are `github.com/Anton-beep/my-herdr-plugins/plugins/<name>/...`, and shared packages are imported directly from `github.com/Anton-beep/my-herdr-plugins/shared/...` (`configfile`, `atomicfile`, `executil`, `agentorigin`, `agentoutput`, and `telegram`).
 
    The repository prefers the Go standard library; add third-party dependencies only when a task explicitly calls for them. Herdr keeps the whole repository checkout in its managed installation, so the build command run from `plugins/<name>/` resolves the root `go.mod` and `shared/` packages without copying them.
 

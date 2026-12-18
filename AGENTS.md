@@ -5,7 +5,7 @@ This repository holds personal Herdr plugins. Each plugin is self-contained unde
 ## Layout
 
 - `plugins/<name>/` — one plugin: `herdr-plugin.toml`, `cmd/`, `internal/`, tests, and `README.md`. Its Go packages belong to the repository-root module; no nested `go.mod`, `go.sum`, or `vendor/`.
-- `shared/` — shared Go packages (`configfile`, `atomicfile`, `executil`) inside the root module.
+- `shared/` — shared Go packages (`configfile`, `atomicfile`, `executil`, `agentorigin`, `agentoutput`, `telegram`) inside the root module.
 - `go.mod` — the single Go module `github.com/Anton-beep/my-herdr-plugins` for all plugins and shared packages.
 - `ansible/` — Ansible Vault-encrypted credentials and the playbook that renders plugin configs into Herdr's plugin config directory.
 - Root `README.md` and `AGENTS.md` — shared documentation only.
