@@ -105,6 +105,36 @@ func TestRunSkipsDoneEventWhenAgentAlreadySeen(t *testing.T) {
 	}
 }
 
+func TestRunRejectsBlockedEventWithoutPaneID(t *testing.T) {
+	configDir := t.TempDir()
+	writeConfigFile(t, configDir, `{"telegram_bot_token":"test-token","telegram_chat_id":"test-chat"}`)
+	t.Setenv("HERDR_PLUGIN_CONFIG_DIR", configDir)
+	t.Setenv("HERDR_PLUGIN_EVENT_JSON", `{"event":"pane_agent_status_changed","data":{"type":"pane_agent_status_changed","agent_status":"blocked","display_agent":"Pi"}}`)
+	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", `{}`)
+
+	err := run()
+	if err == nil {
+		t.Fatal("run() error = nil, want error")
+	}
+	if !strings.Contains(err.Error(), "pane_id") {
+		t.Errorf("run() error = %q, want it to mention pane_id", err)
+	}
+}
+
+func TestRunSkipsBlockedEventWhenAgentAlreadyUnblocked(t *testing.T) {
+	configDir := t.TempDir()
+	writeConfigFile(t, configDir, `{"telegram_bot_token":"test-token","telegram_chat_id":"test-chat"}`)
+	fakeHerdr := writeFakeHerdr(t, `printf '%s\n' '{"id":"cli:agent:get","result":{"agent":{"agent_status":"idle","state_change_seq":8}},"type":"agent_info"}'`)
+	t.Setenv("HERDR_PLUGIN_CONFIG_DIR", configDir)
+	t.Setenv("HERDR_BIN_PATH", fakeHerdr)
+	t.Setenv("HERDR_PLUGIN_EVENT_JSON", `{"event":"pane_agent_status_changed","data":{"type":"pane_agent_status_changed","agent_status":"blocked","pane_id":"pane-1","display_agent":"Pi"}}`)
+	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", `{}`)
+
+	if err := run(); err != nil {
+		t.Fatalf("run() error = %v, want nil when agent is already unblocked", err)
+	}
+}
+
 func TestRunSkipsDoneEventWhenAgentNotFound(t *testing.T) {
 	configDir := t.TempDir()
 	writeConfigFile(t, configDir, `{"telegram_bot_token":"test-token","telegram_chat_id":"test-chat"}`)

@@ -1,8 +1,8 @@
 id = "my-herdr-plugins.telegram-notify"
 name = "Telegram Notify"
-version = "0.2.0"
+version = "0.3.0"
 min_herdr_version = "0.9.5"
-description = "Notify Telegram when an agent finishes unseen work."
+description = "Notify Telegram when an agent finishes unseen work or is blocked."
 platforms = ["linux", "macos"]
 
 [[build]]

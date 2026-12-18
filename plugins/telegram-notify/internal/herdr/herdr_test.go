@@ -126,7 +126,9 @@ func TestShouldNotify(t *testing.T) {
 		{status: "   ", want: false},
 		{status: "idle", want: false},
 		{status: "working", want: false},
-		{status: "blocked", want: false},
+		{status: "blocked", want: true},
+		{status: " blocked ", want: true},
+		{status: "BLOCKED", want: true},
 		{status: "unknown", want: false},
 	}
 
@@ -159,6 +161,53 @@ func TestIsDone(t *testing.T) {
 		t.Run(tc.status, func(t *testing.T) {
 			if got := IsDone(tc.status); got != tc.want {
 				t.Errorf("IsDone(%q) = %v, want %v", tc.status, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIsBlocked(t *testing.T) {
+	tests := []struct {
+		status string
+		want   bool
+	}{
+		{status: "blocked", want: true},
+		{status: " BLOCKED ", want: true},
+		{status: "", want: false},
+		{status: "   ", want: false},
+		{status: "done", want: false},
+		{status: "idle", want: false},
+		{status: "working", want: false},
+		{status: "unknown", want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.status, func(t *testing.T) {
+			if got := IsBlocked(tc.status); got != tc.want {
+				t.Errorf("IsBlocked(%q) = %v, want %v", tc.status, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSameStatus(t *testing.T) {
+	tests := []struct {
+		name string
+		a    string
+		b    string
+		want bool
+	}{
+		{name: "same blocked", a: "blocked", b: "blocked", want: true},
+		{name: "normalized blocked", a: " BLOCKED ", b: "blocked", want: true},
+		{name: "done versus blocked", a: "done", b: "blocked", want: false},
+		{name: "blocked versus empty", a: "blocked", b: "", want: false},
+		{name: "both empty", a: "", b: "", want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SameStatus(tc.a, tc.b); got != tc.want {
+				t.Errorf("SameStatus(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
 			}
 		})
 	}
@@ -224,6 +273,24 @@ func TestFormatMessage(t *testing.T) {
 			event: Event{Data: EventData{DisplayAgent: "Pi"}},
 			ctx:   Context{},
 			want:  "✅ Pi finished",
+		},
+		{
+			name:  "blocked event with display agent and location",
+			event: Event{Data: EventData{AgentStatus: "blocked", DisplayAgent: "Pi"}},
+			ctx:   Context{WorkspaceLabel: "project", TabLabel: "agent"},
+			want:  "⚠️ Pi blocked\nproject · agent",
+		},
+		{
+			name:  "blocked event with blank display agent uses agent fallback",
+			event: Event{Data: EventData{AgentStatus: "blocked", DisplayAgent: "  ", Agent: "pi-cli"}},
+			ctx:   Context{WorkspaceLabel: "project", TabLabel: "agent"},
+			want:  "⚠️ pi-cli blocked\nproject · agent",
+		},
+		{
+			name:  "blocked event with no location omits second line",
+			event: Event{Data: EventData{AgentStatus: "blocked", DisplayAgent: "Pi"}},
+			ctx:   Context{},
+			want:  "⚠️ Pi blocked",
 		},
 	}
 

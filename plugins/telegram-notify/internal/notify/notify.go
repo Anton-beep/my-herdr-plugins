@@ -60,7 +60,7 @@ func (h *Handler) Handle(ctx context.Context, cfg config.Config, eventJSON, cont
 	if err != nil {
 		return false, err
 	}
-	if !herdr.IsDone(initial.Status) {
+	if !herdr.SameStatus(initial.Status, event.Data.AgentStatus) {
 		return false, nil
 	}
 
@@ -75,7 +75,7 @@ func (h *Handler) Handle(ctx context.Context, cfg config.Config, eventJSON, cont
 	if err != nil {
 		return false, err
 	}
-	if !herdr.IsDone(current.Status) || current.StateChangeSeq != initial.StateChangeSeq {
+	if !herdr.SameStatus(current.Status, event.Data.AgentStatus) || current.StateChangeSeq != initial.StateChangeSeq {
 		return false, nil
 	}
 

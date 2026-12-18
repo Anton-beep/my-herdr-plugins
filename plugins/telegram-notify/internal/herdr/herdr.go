@@ -62,14 +62,29 @@ func ParseContext(raw string) (Context, error) {
 	return ctx, nil
 }
 
-// ShouldNotify reports whether the event represents an agent finishing.
+// ShouldNotify reports whether the event represents an agent finishing or blocked.
 func ShouldNotify(event Event) bool {
-	return IsDone(event.Data.AgentStatus)
+	return IsDone(event.Data.AgentStatus) || IsBlocked(event.Data.AgentStatus)
 }
 
 // IsDone reports whether an agent status means finished and not yet seen.
 func IsDone(status string) bool {
-	return strings.EqualFold(strings.TrimSpace(status), "done")
+	return normalizeStatus(status) == "done"
+}
+
+// IsBlocked reports whether an agent status means blocked.
+func IsBlocked(status string) bool {
+	return normalizeStatus(status) == "blocked"
+}
+
+// SameStatus reports whether two agent statuses normalize to the same non-empty value.
+func SameStatus(a, b string) bool {
+	normalizedA := normalizeStatus(a)
+	return normalizedA != "" && normalizedA == normalizeStatus(b)
+}
+
+func normalizeStatus(status string) string {
+	return strings.ToLower(strings.TrimSpace(status))
 }
 
 // FormatMessage renders the completion notification for Telegram.
@@ -84,6 +99,9 @@ func FormatMessage(event Event, ctx Context) string {
 	}
 
 	message := "✅ " + agent + " finished"
+	if IsBlocked(event.Data.AgentStatus) {
+		message = "⚠️ " + agent + " blocked"
+	}
 
 	workspace := firstNonEmpty(ctx.WorkspaceLabel, ctx.WorkspaceID)
 	tab := firstNonEmpty(ctx.TabLabel, ctx.TabID)

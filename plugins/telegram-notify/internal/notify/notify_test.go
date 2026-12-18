@@ -13,6 +13,8 @@ import (
 
 const doneEventJSON = `{"event":"agent_status","data":{"agent_status":"done","pane_id":"pane-1","display_agent":"Pi","agent":"pi-cli"}}`
 
+const blockedEventJSON = `{"event":"agent_status","data":{"agent_status":"blocked","pane_id":"pane-1","display_agent":"Pi","agent":"pi-cli"}}`
+
 type recordedCall struct {
 	token  string
 	chatID string
@@ -112,7 +114,7 @@ func TestHandleSendsForDoneAfterDelay(t *testing.T) {
 }
 
 func TestHandleIgnoresNonDone(t *testing.T) {
-	for _, status := range []string{"idle", "working", "blocked", "unknown"} {
+	for _, status := range []string{"idle", "working", "unknown"} {
 		t.Run(status, func(t *testing.T) {
 			sender := &recordingSender{}
 			agents := &recordingAgents{}
@@ -437,5 +439,242 @@ func TestHandlePropagatesSenderError(t *testing.T) {
 	}
 	if len(sender.calls) != 1 {
 		t.Errorf("sender calls = %d, want 1", len(sender.calls))
+	}
+}
+
+func TestHandleSendsForBlockedAfterDelay(t *testing.T) {
+	events := []string{}
+	sender := &recordingSender{events: &events}
+	agents := &recordingAgents{
+		events: &events,
+		results: []agentStateResult{
+			{state: herdr.AgentState{Status: "blocked", StateChangeSeq: 9}},
+			{state: herdr.AgentState{Status: "blocked", StateChangeSeq: 9}},
+		},
+	}
+	var waited time.Duration
+	handler := &Handler{
+		Sender: sender,
+		Agents: agents,
+		Delay:  DefaultDelay,
+		Sleep: func(ctx context.Context, d time.Duration) error {
+			events = append(events, "sleep")
+			waited = d
+			return nil
+		},
+	}
+	cfg := config.Config{TelegramBotToken: "token-1", TelegramChatID: "chat-1"}
+	contextJSON := `{"workspace_label":"project","tab_label":"agent"}`
+
+	sent, err := handler.Handle(context.Background(), cfg, blockedEventJSON, contextJSON)
+	if err != nil {
+		t.Fatalf("Handle() error = %v, want nil", err)
+	}
+	if !sent {
+		t.Fatal("Handle() sent = false, want true")
+	}
+	if len(sender.calls) != 1 {
+		t.Fatalf("sender calls = %d, want 1", len(sender.calls))
+	}
+
+	want := recordedCall{token: "token-1", chatID: "chat-1", text: "⚠️ Pi blocked\nproject · agent"}
+	if sender.calls[0] != want {
+		t.Errorf("sender call = %+v, want %+v", sender.calls[0], want)
+	}
+	if waited != DefaultDelay {
+		t.Errorf("sleep duration = %v, want %v", waited, DefaultDelay)
+	}
+	if len(agents.calls) != 2 || agents.calls[0] != "pane-1" || agents.calls[1] != "pane-1" {
+		t.Errorf("agent state calls = %v, want two reads for pane-1", agents.calls)
+	}
+	wantEvents := []string{"state", "sleep", "state", "send"}
+	if strings.Join(events, ",") != strings.Join(wantEvents, ",") {
+		t.Errorf("event order = %v, want %v", events, wantEvents)
+	}
+}
+
+func TestHandleSkipsBlockedWhenNotBlockedBeforeWait(t *testing.T) {
+	sender := &recordingSender{}
+	agents := &recordingAgents{results: []agentStateResult{
+		{state: herdr.AgentState{Status: "idle", StateChangeSeq: 8}},
+	}}
+	slept := false
+	handler := &Handler{
+		Sender: sender,
+		Agents: agents,
+		Delay:  DefaultDelay,
+		Sleep: func(ctx context.Context, d time.Duration) error {
+			slept = true
+			return nil
+		},
+	}
+
+	sent, err := handler.Handle(context.Background(), config.Config{}, blockedEventJSON, `{}`)
+	if err != nil {
+		t.Fatalf("Handle() error = %v, want nil", err)
+	}
+	if sent {
+		t.Error("Handle() sent = true, want false")
+	}
+	if len(agents.calls) != 1 {
+		t.Errorf("agent state calls = %d, want 1", len(agents.calls))
+	}
+	if slept {
+		t.Error("Handle() slept = true, want false")
+	}
+	if len(sender.calls) != 0 {
+		t.Errorf("sender calls = %d, want 0", len(sender.calls))
+	}
+}
+
+func TestHandleSkipsBlockedWhenChangedAfterWait(t *testing.T) {
+	tests := []struct {
+		name    string
+		initial herdr.AgentState
+		final   herdr.AgentState
+	}{
+		{
+			name:    "status changed",
+			initial: herdr.AgentState{Status: "blocked", StateChangeSeq: 9},
+			final:   herdr.AgentState{Status: "working", StateChangeSeq: 8},
+		},
+		{
+			name:    "state change seq changed",
+			initial: herdr.AgentState{Status: "blocked", StateChangeSeq: 9},
+			final:   herdr.AgentState{Status: "blocked", StateChangeSeq: 10},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sender := &recordingSender{}
+			agents := &recordingAgents{results: []agentStateResult{
+				{state: tc.initial},
+				{state: tc.final},
+			}}
+			sleeps := 0
+			handler := &Handler{
+				Sender: sender,
+				Agents: agents,
+				Delay:  DefaultDelay,
+				Sleep: func(ctx context.Context, d time.Duration) error {
+					sleeps++
+					return nil
+				},
+			}
+
+			sent, err := handler.Handle(context.Background(), config.Config{}, blockedEventJSON, `{}`)
+			if err != nil {
+				t.Fatalf("Handle() error = %v, want nil", err)
+			}
+			if sleeps != 1 {
+				t.Errorf("sleep calls = %d, want 1", sleeps)
+			}
+			if len(agents.calls) != 2 {
+				t.Errorf("agent state calls = %d, want 2", len(agents.calls))
+			}
+			if len(sender.calls) != 0 {
+				t.Errorf("sender calls = %d, want 0", len(sender.calls))
+			}
+			if sent {
+				t.Error("Handle() sent = true, want false")
+			}
+		})
+	}
+}
+
+func TestHandleSkipsBlockedWhenAgentNotFound(t *testing.T) {
+	t.Run("before wait", func(t *testing.T) {
+		sender := &recordingSender{}
+		agents := &recordingAgents{results: []agentStateResult{
+			{err: herdr.ErrAgentNotFound},
+		}}
+		slept := false
+		handler := &Handler{
+			Sender: sender,
+			Agents: agents,
+			Delay:  DefaultDelay,
+			Sleep: func(ctx context.Context, d time.Duration) error {
+				slept = true
+				return nil
+			},
+		}
+
+		sent, err := handler.Handle(context.Background(), config.Config{}, blockedEventJSON, `{}`)
+		if err != nil {
+			t.Fatalf("Handle() error = %v, want nil", err)
+		}
+		if sent {
+			t.Error("Handle() sent = true, want false")
+		}
+		if slept {
+			t.Error("Handle() slept = true, want false")
+		}
+		if len(sender.calls) != 0 {
+			t.Errorf("sender calls = %d, want 0", len(sender.calls))
+		}
+	})
+
+	t.Run("after wait", func(t *testing.T) {
+		sender := &recordingSender{}
+		agents := &recordingAgents{results: []agentStateResult{
+			{state: herdr.AgentState{Status: "blocked", StateChangeSeq: 9}},
+			{err: herdr.ErrAgentNotFound},
+		}}
+		handler := &Handler{
+			Sender: sender,
+			Agents: agents,
+			Delay:  DefaultDelay,
+			Sleep:  func(ctx context.Context, d time.Duration) error { return nil },
+		}
+
+		sent, err := handler.Handle(context.Background(), config.Config{}, blockedEventJSON, `{}`)
+		if err != nil {
+			t.Fatalf("Handle() error = %v, want nil", err)
+		}
+		if sent {
+			t.Error("Handle() sent = true, want false")
+		}
+		if len(sender.calls) != 0 {
+			t.Errorf("sender calls = %d, want 0", len(sender.calls))
+		}
+	})
+}
+
+func TestHandleRejectsMalformedContextForBlocked(t *testing.T) {
+	sender := &recordingSender{}
+	agents := &recordingAgents{}
+	handler := &Handler{Sender: sender, Agents: agents, Delay: DefaultDelay}
+
+	sent, err := handler.Handle(context.Background(), config.Config{}, blockedEventJSON, "{")
+	if err == nil {
+		t.Fatal("Handle() error = nil, want non-nil")
+	}
+	if sent {
+		t.Error("Handle() sent = true, want false")
+	}
+	if len(sender.calls) != 0 {
+		t.Errorf("sender calls = %d, want 0", len(sender.calls))
+	}
+}
+
+func TestHandleRejectsMissingPaneIDForBlocked(t *testing.T) {
+	sender := &recordingSender{}
+	agents := &recordingAgents{}
+	handler := &Handler{Sender: sender, Agents: agents, Delay: DefaultDelay}
+	eventJSON := `{"event":"agent_status","data":{"agent_status":"blocked","display_agent":"Pi"}}`
+
+	sent, err := handler.Handle(context.Background(), config.Config{}, eventJSON, `{}`)
+	if err == nil {
+		t.Fatal("Handle() error = nil, want non-nil")
+	}
+	if !strings.Contains(err.Error(), "pane_id") {
+		t.Errorf("Handle() error = %q, want it to mention pane_id", err)
+	}
+	if sent {
+		t.Error("Handle() sent = true, want false")
+	}
+	if len(sender.calls) != 0 {
+		t.Errorf("sender calls = %d, want 0", len(sender.calls))
 	}
 }
