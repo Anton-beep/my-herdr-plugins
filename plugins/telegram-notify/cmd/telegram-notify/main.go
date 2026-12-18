@@ -11,6 +11,7 @@ import (
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/herdrcli"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/notify"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/telegram"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/transcript"
 )
 
 func main() {
@@ -33,10 +34,13 @@ func run() error {
 		return err
 	}
 
+	client := herdrcli.NewClient()
 	handler := &notify.Handler{
-		Sender: telegram.NewClient(),
-		Agents: herdrcli.NewClient(),
-		Delay:  notify.DefaultDelay,
+		Sender:         telegram.NewClient(),
+		Agents:         client,
+		Screens:        client,
+		ReadTranscript: transcript.Read,
+		Delay:          notify.DefaultDelay,
 	}
 	_, err = handler.Handle(
 		context.Background(),

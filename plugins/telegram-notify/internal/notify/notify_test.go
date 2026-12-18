@@ -9,6 +9,7 @@ import (
 
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/config"
 	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/herdr"
+	"github.com/Anton-beep/my-herdr-plugins/plugins/telegram-notify/internal/transcript"
 )
 
 const doneEventJSON = `{"event":"agent_status","data":{"agent_status":"done","pane_id":"pane-1","display_agent":"Pi","agent":"pi-cli"}}`
@@ -676,5 +677,265 @@ func TestHandleRejectsMissingPaneIDForBlocked(t *testing.T) {
 	}
 	if len(sender.calls) != 0 {
 		t.Errorf("sender calls = %d, want 0", len(sender.calls))
+	}
+}
+
+type recordingScreens struct {
+	screen string
+	err    error
+	calls  []string
+}
+
+func (s *recordingScreens) AgentScreen(ctx context.Context, paneID string) (string, error) {
+	s.calls = append(s.calls, paneID)
+	return s.screen, s.err
+}
+
+func TestHandleSendsDoneWithTranscriptDetails(t *testing.T) {
+	events := []string{}
+	sender := &recordingSender{events: &events}
+	state := herdr.AgentState{
+		Status:         "done",
+		StateChangeSeq: 7,
+		Cwd:            "/repo",
+		Name:           "alert-1",
+		Session:        herdr.AgentSession{Agent: "pi", Kind: "path", Value: "/tmp/session.jsonl"},
+	}
+	agents := &recordingAgents{events: &events, results: []agentStateResult{{state: state}, {state: state}}}
+	screens := &recordingScreens{screen: "unused"}
+	var paths []string
+	handler := &Handler{
+		Sender:  sender,
+		Agents:  agents,
+		Screens: screens,
+		ReadTranscript: func(path string) (transcript.Messages, error) {
+			paths = append(paths, path)
+			return transcript.Messages{Task: "fix the build", LastMessage: "Implemented all tests"}, nil
+		},
+		Delay: DefaultDelay,
+		Sleep: func(ctx context.Context, d time.Duration) error {
+			events = append(events, "sleep")
+			return nil
+		},
+	}
+
+	sent, err := handler.Handle(context.Background(), config.Config{TelegramBotToken: "token-1", TelegramChatID: "chat-1"}, doneEventJSON, `{"workspace_label":"project","tab_label":"agent"}`)
+	if err != nil {
+		t.Fatalf("Handle() error = %v, want nil", err)
+	}
+	if !sent || len(sender.calls) != 1 {
+		t.Fatalf("sent = %v, sender calls = %d, want true and 1", sent, len(sender.calls))
+	}
+	want := "✅ Pi finished\nproject · agent\nProject: /repo\nName: alert-1\nTask: fix the build\nReply: Implemented all tests"
+	if sender.calls[0].text != want {
+		t.Errorf("message = %q, want %q", sender.calls[0].text, want)
+	}
+	if len(paths) != 1 || paths[0] != "/tmp/session.jsonl" {
+		t.Errorf("transcript paths = %v, want [/tmp/session.jsonl]", paths)
+	}
+	if len(screens.calls) != 0 {
+		t.Errorf("screen calls = %v, want none", screens.calls)
+	}
+}
+
+func TestHandleDoneFallsBackToScreen(t *testing.T) {
+	t.Run("transcript error", func(t *testing.T) {
+		sender := &recordingSender{}
+		state := herdr.AgentState{
+			Status:         "done",
+			StateChangeSeq: 7,
+			Session:        herdr.AgentSession{Kind: "path", Value: "/tmp/session.jsonl"},
+		}
+		agents := &recordingAgents{results: []agentStateResult{{state: state}, {state: state}}}
+		screens := &recordingScreens{screen: "╭──╮\r\n│ Result │\r\n╰──╯"}
+		handler := &Handler{
+			Sender:  sender,
+			Agents:  agents,
+			Screens: screens,
+			ReadTranscript: func(path string) (transcript.Messages, error) {
+				return transcript.Messages{}, errors.New("unreadable")
+			},
+			Delay: DefaultDelay,
+			Sleep: func(ctx context.Context, d time.Duration) error { return nil },
+		}
+
+		sent, err := handler.Handle(context.Background(), config.Config{}, doneEventJSON, `{"workspace_label":"project","tab_label":"agent"}`)
+		if err != nil || !sent {
+			t.Fatalf("Handle() = (%v, %v), want (true, nil)", sent, err)
+		}
+		want := "✅ Pi finished\nproject · agent\nScreen: Result"
+		if sender.calls[0].text != want {
+			t.Errorf("message = %q, want %q", sender.calls[0].text, want)
+		}
+	})
+
+	t.Run("non-path session skips transcript", func(t *testing.T) {
+		sender := &recordingSender{}
+		state := herdr.AgentState{
+			Status:         "done",
+			StateChangeSeq: 7,
+			Session:        herdr.AgentSession{Kind: "id", Value: "session-1"},
+		}
+		agents := &recordingAgents{results: []agentStateResult{{state: state}, {state: state}}}
+		screens := &recordingScreens{screen: "Terminal result"}
+		transcriptCalls := 0
+		handler := &Handler{
+			Sender:  sender,
+			Agents:  agents,
+			Screens: screens,
+			ReadTranscript: func(path string) (transcript.Messages, error) {
+				transcriptCalls++
+				return transcript.Messages{Task: "wrong"}, nil
+			},
+			Delay: DefaultDelay,
+			Sleep: func(ctx context.Context, d time.Duration) error { return nil },
+		}
+
+		sent, err := handler.Handle(context.Background(), config.Config{}, doneEventJSON, `{}`)
+		if err != nil || !sent {
+			t.Fatalf("Handle() = (%v, %v), want (true, nil)", sent, err)
+		}
+		want := "✅ Pi finished\nScreen: Terminal result"
+		if sender.calls[0].text != want {
+			t.Errorf("message = %q, want %q", sender.calls[0].text, want)
+		}
+		if transcriptCalls != 0 {
+			t.Errorf("transcript calls = %d, want 0", transcriptCalls)
+		}
+		if len(screens.calls) != 1 {
+			t.Errorf("screen calls = %d, want 1", len(screens.calls))
+		}
+	})
+}
+
+func TestHandleBlockedIncludesLastMessageAndScreen(t *testing.T) {
+	sender := &recordingSender{}
+	state := herdr.AgentState{
+		Status:         "blocked",
+		StateChangeSeq: 9,
+		Session:        herdr.AgentSession{Kind: "path", Value: "/tmp/session.jsonl"},
+	}
+	agents := &recordingAgents{results: []agentStateResult{{state: state}, {state: state}}}
+	screens := &recordingScreens{screen: "Allow edit?\n[y] yes [n] no"}
+	handler := &Handler{
+		Sender:  sender,
+		Agents:  agents,
+		Screens: screens,
+		ReadTranscript: func(path string) (transcript.Messages, error) {
+			return transcript.Messages{Task: "fix the build", LastMessage: "Approve edit?"}, nil
+		},
+		Delay: DefaultDelay,
+		Sleep: func(ctx context.Context, d time.Duration) error { return nil },
+	}
+
+	sent, err := handler.Handle(context.Background(), config.Config{}, blockedEventJSON, `{"workspace_label":"project","tab_label":"agent"}`)
+	if err != nil || !sent {
+		t.Fatalf("Handle() = (%v, %v), want (true, nil)", sent, err)
+	}
+	want := "⚠️ Pi blocked\nproject · agent\nTask: fix the build\nLast message: Approve edit?\nScreen: Allow edit?\n[y] yes [n] no"
+	if sender.calls[0].text != want {
+		t.Errorf("message = %q, want %q", sender.calls[0].text, want)
+	}
+	if len(screens.calls) != 1 || screens.calls[0] != "pane-1" {
+		t.Errorf("screen calls = %v, want [pane-1]", screens.calls)
+	}
+}
+
+func TestHandleEnrichmentErrorsAreFailSoft(t *testing.T) {
+	sender := &recordingSender{}
+	state := herdr.AgentState{
+		Status:         "blocked",
+		StateChangeSeq: 9,
+		Session:        herdr.AgentSession{Kind: "path", Value: "/tmp/session.jsonl"},
+	}
+	agents := &recordingAgents{results: []agentStateResult{{state: state}, {state: state}}}
+	screens := &recordingScreens{err: errors.New("read screen failed")}
+	handler := &Handler{
+		Sender:  sender,
+		Agents:  agents,
+		Screens: screens,
+		ReadTranscript: func(path string) (transcript.Messages, error) {
+			return transcript.Messages{}, errors.New("read transcript failed")
+		},
+		Delay: DefaultDelay,
+		Sleep: func(ctx context.Context, d time.Duration) error { return nil },
+	}
+
+	sent, err := handler.Handle(context.Background(), config.Config{}, blockedEventJSON, `{"workspace_label":"project","tab_label":"agent"}`)
+	if err != nil || !sent {
+		t.Fatalf("Handle() = (%v, %v), want (true, nil)", sent, err)
+	}
+	want := "⚠️ Pi blocked\nproject · agent"
+	if sender.calls[0].text != want {
+		t.Errorf("message = %q, want %q", sender.calls[0].text, want)
+	}
+}
+
+func TestHandleDoesNotReadDetailsWhenSkipped(t *testing.T) {
+	sender := &recordingSender{}
+	state := herdr.AgentState{
+		Status:         "done",
+		StateChangeSeq: 7,
+		Session:        herdr.AgentSession{Kind: "path", Value: "/tmp/session.jsonl"},
+	}
+	agents := &recordingAgents{results: []agentStateResult{
+		{state: state},
+		{state: herdr.AgentState{Status: "done", StateChangeSeq: 8, Session: state.Session}},
+	}}
+	screens := &recordingScreens{screen: "unused"}
+	transcriptCalls := 0
+	handler := &Handler{
+		Sender:  sender,
+		Agents:  agents,
+		Screens: screens,
+		ReadTranscript: func(path string) (transcript.Messages, error) {
+			transcriptCalls++
+			return transcript.Messages{}, nil
+		},
+		Delay: DefaultDelay,
+		Sleep: func(ctx context.Context, d time.Duration) error { return nil },
+	}
+
+	sent, err := handler.Handle(context.Background(), config.Config{}, doneEventJSON, `{}`)
+	if err != nil {
+		t.Fatalf("Handle() error = %v, want nil", err)
+	}
+	if sent || len(sender.calls) != 0 {
+		t.Errorf("sent = %v, sender calls = %d, want false and 0", sent, len(sender.calls))
+	}
+	if transcriptCalls != 0 || len(screens.calls) != 0 {
+		t.Errorf("transcript calls = %d, screen calls = %d, want 0 and 0", transcriptCalls, len(screens.calls))
+	}
+}
+
+func TestHandleChecksSenderBeforeDetails(t *testing.T) {
+	state := herdr.AgentState{
+		Status:         "done",
+		StateChangeSeq: 7,
+		Session:        herdr.AgentSession{Kind: "path", Value: "/tmp/session.jsonl"},
+	}
+	agents := &recordingAgents{results: []agentStateResult{{state: state}, {state: state}}}
+	screens := &recordingScreens{screen: "unused"}
+	transcriptCalls := 0
+	handler := &Handler{
+		Agents:  agents,
+		Screens: screens,
+		ReadTranscript: func(path string) (transcript.Messages, error) {
+			transcriptCalls++
+			return transcript.Messages{}, nil
+		},
+		Delay: DefaultDelay,
+		Sleep: func(ctx context.Context, d time.Duration) error { return nil },
+	}
+
+	sent, err := handler.Handle(context.Background(), config.Config{}, doneEventJSON, `{}`)
+	if err == nil || !strings.Contains(err.Error(), "telegram sender is not configured") {
+		t.Fatalf("Handle() error = %v, want missing sender error", err)
+	}
+	if sent {
+		t.Error("Handle() sent = true, want false")
+	}
+	if transcriptCalls != 0 || len(screens.calls) != 0 {
+		t.Errorf("transcript calls = %d, screen calls = %d, want 0 and 0", transcriptCalls, len(screens.calls))
 	}
 }
