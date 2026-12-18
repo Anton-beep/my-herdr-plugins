@@ -4,7 +4,7 @@
 
 Herdr Plugins is a personal monorepo for plugins that extend the Herdr terminal/agent runtime. Each plugin lives under `plugins/<name>/` with its own manifest and can be installed independently by Herdr from a GitHub subdirectory. All plugin and shared Go packages belong to one repository-root module (`github.com/Anton-beep/my-herdr-plugins`), and cross-plugin helpers live only under `shared/` with no duplicated copies. Herdr clones the whole repository into its managed checkout, so plugin builds resolve the root module directly. The repository also owns the Ansible configuration that stores plugin credentials encrypted and renders local plugin config files, prompt files, and a systemd user unit.
 
-The first plugin, `telegram-notify`, sends a Telegram message when a coding agent finishes unseen work or is blocked and remains in that status for five minutes. Herdr reports those conditions as the `done` and `blocked` agent statuses. The plugin is event-driven: Herdr runs a hook on `pane.agent_status_changed`, and the Go binary decides whether to wait and eventually send a notification.
+The first plugin, `telegram-notify`, sends a Telegram message when a coding agent finishes unseen work or is blocked and remains in that status for five minutes. Herdr reports those conditions as the `done` and `blocked` agent statuses. The plugin is event-driven: Herdr runs a hook on `pane.agent_status_changed`, and the Go binary decides whether to wait, gathers fail-soft task details from the pi session transcript and a terminal fallback, and eventually sends a notification containing the task, latest message, and blocked screen excerpt when available.
 
 The second plugin, `trigger-action`, receives signed Grafana alert webhooks in a long-lived engine, matches firing alerts against ordered routes, and spawns coding agents in configured Herdr workspaces and working directories with templated prompt files. The engine runs in `herdr-trigger-action-plugin.service`, a systemd user service started and restarted by a Herdr startup hook, and exits when the default Herdr socket disappears. A read-only TUI panel opened from a Herdr plugin pane displays the active triggers, ordered routes, and recent event outcomes from a runtime snapshot written by the service.
 
@@ -26,7 +26,7 @@ The primary audience is the repository owner, who develops and uses the plugins,
 
 | Stakeholder | Interest |
 |-------------|-----------|
-| Repository owner / plugin user | Wants notifications for unseen agent completions and blocked agents, configurable alert-to-agent investigations, at-a-glance visibility into active triggers, routes, and recent outcomes, and easy management of personal plugins, prompts, and credentials. |
+| Repository owner / plugin user | Wants notifications with task and message details for unseen agent completions and blocked agents, configurable alert-to-agent investigations, at-a-glance visibility into active triggers, routes, and recent outcomes, and easy management of personal plugins, prompts, and credentials. |
 | Maintainer / contributor | Needs a clear layout, conventions, tests, and architecture documentation to add or change plugins safely. |
 | Herdr runtime | Consumes plugin manifests, runs build commands, event hooks, startup hooks, and plugin panes, supplies plugin environment variables and the default session socket, and answers CLI workspace/tab/agent commands. |
 | Grafana | External alerting system that sends signed firing-alert webhooks to the trigger-action engine. |

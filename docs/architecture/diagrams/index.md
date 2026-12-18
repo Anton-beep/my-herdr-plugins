@@ -29,7 +29,9 @@ graph LR
     ConfigTool -->|queries config directory path| Herdr
     ConfigTool -->|renders config.json mode 0600| ConfigDir
     Herdr -->|pane.agent_status_changed event + context env vars| Plugin
-    Plugin -->|herdr agent get status + state_change_seq| Herdr
+    Plugin -->|herdr agent get status, seq, cwd, session metadata| Herdr
+    Plugin -->|herdr agent read for blocked or fallback screen| Herdr
+    Transcript[("Pi session JSONL transcript")] -->|bounded tail read| Plugin
     ConfigDir -->|config.json credentials| Plugin
     Plugin -->|HTTPS POST sendMessage after 5 min if still done or blocked and unchanged| TelegramAPI
     TelegramAPI -->|delivers notification| TelegramChat
@@ -52,4 +54,4 @@ graph LR
 
 ## Reading the diagram
 
-The plugin has two independent inputs: Herdr supplies the event and context environment variables and answers the live `herdr agent get` state checks, while the rendered `config.json` supplies credentials. Its only outbound interaction with the internet is the HTTPS `sendMessage` call to the Telegram Bot API, made only when a `done` or `blocked` event remains in the same status unchanged after 5 minutes. Credential configuration happens locally through Ansible Vault and the Herdr CLI, separately from runtime event handling. See [Runtime View](../arc42/06-runtime-view.md) for the sequence of calls.
+The plugin has two independent inputs: Herdr supplies the event and context environment variables, answers the live `herdr agent get` state/metadata checks, and provides `herdr agent read` terminal snapshots when needed, while the local pi session transcript supplies optional task and assistant text and the rendered `config.json` supplies credentials. Its only outbound interaction with the internet is the HTTPS `sendMessage` call to the Telegram Bot API, made only when a `done` or `blocked` event remains in the same status unchanged after 5 minutes; detail reads are fail-soft and bounded. Credential configuration happens locally through Ansible Vault and the Herdr CLI, separately from runtime event handling. See [Runtime View](../arc42/06-runtime-view.md) for the sequence of calls.

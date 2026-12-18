@@ -2,7 +2,7 @@
 
 ## Scenario 1: Agent finishes unseen work (`done`) or is blocked (`blocked`) and remains in that status
 
-Herdr emits `pane.agent_status_changed` with `data.agent_status` equal to `done` or `blocked`. The event hook runs the compiled plugin, which checks live agent state, waits 5 minutes, rechecks state, and sends one Telegram message only if the same status is still unchanged. The message first line is `✅ <agent> finished` for `done` or `⚠️ <agent> blocked` for `blocked`.
+Herdr emits `pane.agent_status_changed` with `data.agent_status` equal to `done` or `blocked`. The event hook runs the compiled plugin, which checks live agent state, waits 5 minutes, rechecks state, and sends one Telegram message only if the same status is still unchanged. After the final state check passes, it gathers fail-soft details from the pi session transcript and, for blocked or transcript-fallback cases, from `herdr agent read`. The message first line is `✅ <agent> finished` for `done` or `⚠️ <agent> blocked` for `blocked`, followed by optional project, name, task, reply/last-message, and screen lines.
 
 ```mermaid
 sequenceDiagram
@@ -11,6 +11,7 @@ sequenceDiagram
     participant C as internal/config
     participant N as internal/notify
     participant R as internal/herdrcli
+    participant F as Pi session JSONL
     participant T as internal/telegram
     participant A as Telegram Bot API
     H->>M: Execute ./bin/telegram-notify with env vars
@@ -27,9 +28,17 @@ sequenceDiagram
     N->>R: AgentState(ctx, pane_id)
     R->>H: herdr agent get <pane_id>
     H-->>R: agent_status done or blocked, state_change_seq 7
-    R-->>N: AgentState{Status: done or blocked, StateChangeSeq: 7}
+    R-->>N: AgentState{Status: done or blocked, StateChangeSeq: 7, Cwd, Name, Session}
     N->>N: Status still matches event status and state_change_seq unchanged
-    N->>T: SendMessage(token, chatID, formatted message)
+    N->>F: Read transcript tail when agent_session.kind is path
+    F-->>N: Task and Last message or error (ignored)
+    alt Status is blocked or no transcript assistant text
+        N->>R: AgentScreen(ctx, pane_id)
+        R->>H: herdr agent read <pane_id> --source recent-unwrapped --lines 80 --format text
+        H-->>R: recent terminal text
+        R-->>N: screen or error (ignored)
+    end
+    N->>T: SendMessage(token, chatID, formatted message with optional details)
     T->>A: POST /bot<token>/sendMessage (10s timeout)
     A-->>T: 200 OK
     T-->>N: nil
@@ -37,7 +46,7 @@ sequenceDiagram
     M-->>H: Exit 0
 ```
 
-If the initial read returns a status that differs from the event status or `agent_not_found`, the plugin skips the wait and exits `0`. If the second read returns a status that differs from the event status, `agent_not_found`, or a different `state_change_seq`, the plugin exits `0` without calling Telegram. The message includes a second line only when workspace or tab information is available; exact fallback rules are in the [Configuration Reference](../../reference/configuration.md).
+If the initial read returns a status that differs from the event status or `agent_not_found`, the plugin skips the wait and exits `0`. If the second read returns a status that differs from the event status, `agent_not_found`, or a different `state_change_seq`, the plugin exits `0` without gathering details or calling Telegram. The message includes a second line only when workspace or tab information is available, followed by optional `Project:`, `Name:`, `Task:`, `Reply:` or `Last message:`, and `Screen:` lines; exact fallback rules and UTF-16 truncation limits are in the [Configuration Reference](../../reference/configuration.md#message-format) and [Agent detail sources](../../reference/configuration.md#agent-detail-sources). Transcript and terminal detail read failures are ignored, so the base notification is still sent.
 
 ## Scenario 2: Agent status is neither `done` nor `blocked`
 
@@ -393,6 +402,7 @@ The panel never writes the snapshot or reads `config.json`; it only displays wha
 | Malformed context JSON on `done` or `blocked` | `telegram-notify` `internal/herdr.ParseContext` | stderr parse error, exit `1`, no state query or network call. |
 | `done` or `blocked` event skipped (live status differs, changed, superseded, or agent not found) | `telegram-notify` `internal/notify.Handle` | exit `0` with no output and no Telegram request. |
 | Herdr agent state query failure | `telegram-notify` `internal/herdrcli` | stderr error naming `herdr agent get`, exit `1`, no Telegram request. |
+| Transcript or terminal screen detail read failure | `telegram-notify` `internal/notify` | Detail lines omitted; the base notification still sends and exits `0` when Telegram succeeds. |
 | Telegram non-2xx response | `telegram-notify` `internal/telegram` | stderr error with HTTP status and capped response body, exit `1`. |
 | Telegram transport failure | `telegram-notify` `internal/telegram` | stderr error without the token-bearing URL, exit `1`. |
 | Playbook with empty vault values | Ansible assert tasks | Playbook fails before running `herdr plugin config-dir` for the affected plugin. |

@@ -18,4 +18,5 @@ ADRs are immutable once accepted. To change a decision, create a new numbered AD
 | 0008 | [Use one root Go module for plugins and shared helpers](0008-use-one-root-go-module.md) | Accepted | 2026-12-17 |
 | 0009 | [Observe trigger-action with a runtime snapshot and TUI panel](0009-observe-trigger-action-with-snapshot-and-tui-panel.md) | Accepted | 2026-12-17 |
 | 0010 | [Delay done notifications by five minutes](0010-delay-done-notifications.md) | Accepted; extended by [0011](0011-notify-on-blocked-status.md) | 2026-12-17 |
-| 0011 | [Notify on blocked status](0011-notify-on-blocked-status.md) | Accepted | 2026-12-18 |
+| 0011 | [Notify on blocked status](0011-notify-on-blocked-status.md) | Accepted; extended by [0012](0012-include-task-details-in-telegram-notifications.md) | 2026-12-18 |
+| 0012 | [Include task and message details in Telegram notifications](0012-include-task-details-in-telegram-notifications.md) | Accepted | 2026-12-18 |
