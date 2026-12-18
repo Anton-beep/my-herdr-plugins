@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -154,6 +155,62 @@ func TestRouteMatchesOrderedSpecificThenCatchAll(t *testing.T) {
 		}
 		if string(inv.Params) != `{"route":"implicit-fallback"}` {
 			t.Errorf("Route() params = %s, want implicit fallback params", inv.Params)
+		}
+	})
+}
+
+func TestRouteReportsZeroBasedRouteIndex(t *testing.T) {
+	stub := &stubAction{name: "spawn_agent"}
+	registry := action.NewRegistry(stub)
+	r, err := New([]config.Route{
+		{
+			Match:  map[string]string{"labels.alertname": "High CPU"},
+			Action: "spawn_agent",
+			Params: json.RawMessage(`{"route":"first"}`),
+		},
+		{
+			Match:  map[string]string{"labels.alertname": "Disk Full"},
+			Action: "spawn_agent",
+			Params: json.RawMessage(`{"route":"second"}`),
+		},
+	}, registry)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	t.Run("first route match reports index 0", func(t *testing.T) {
+		inv, ok := r.Route(event.Event{Fields: map[string]any{
+			"labels": map[string]string{"alertname": "High CPU"},
+		}})
+		if !ok {
+			t.Fatal("Route() ok = false, want true")
+		}
+		if inv.RouteIndex != 0 {
+			t.Errorf("Route() route index = %d, want 0", inv.RouteIndex)
+		}
+	})
+
+	t.Run("second route match reports index 1", func(t *testing.T) {
+		inv, ok := r.Route(event.Event{Fields: map[string]any{
+			"labels": map[string]string{"alertname": "Disk Full"},
+		}})
+		if !ok {
+			t.Fatal("Route() ok = false, want true")
+		}
+		if inv.RouteIndex != 1 {
+			t.Errorf("Route() route index = %d, want 1", inv.RouteIndex)
+		}
+	})
+
+	t.Run("no match keeps zero invocation", func(t *testing.T) {
+		inv, ok := r.Route(event.Event{Fields: map[string]any{
+			"labels": map[string]string{"alertname": "Memory Pressure"},
+		}})
+		if ok {
+			t.Fatalf("Route() = (%#v, true), want false", inv)
+		}
+		if !reflect.DeepEqual(inv, Invocation{}) {
+			t.Errorf("Route() = %#v, want zero Invocation", inv)
 		}
 	})
 }

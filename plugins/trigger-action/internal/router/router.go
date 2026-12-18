@@ -11,10 +11,12 @@ import (
 	"github.com/Anton-beep/my-herdr-plugins/plugins/trigger-action/internal/event"
 )
 
-// Invocation names the action selected for an event and its raw parameters.
+// Invocation names the action selected for an event, its raw parameters, and
+// the zero-based index of the matched route.
 type Invocation struct {
-	Action string
-	Params json.RawMessage
+	Action     string
+	Params     json.RawMessage
+	RouteIndex int
 }
 
 // Router evaluates configured routes in order and returns the first match.
@@ -44,9 +46,9 @@ func (r *Router) Route(ev event.Event) (Invocation, bool) {
 	if r == nil {
 		return Invocation{}, false
 	}
-	for _, route := range r.routes {
+	for i, route := range r.routes {
 		if matchFields(route.Match, ev.Fields) {
-			return Invocation{Action: route.Action, Params: route.Params}, true
+			return Invocation{Action: route.Action, Params: route.Params, RouteIndex: i}, true
 		}
 	}
 	return Invocation{}, false
