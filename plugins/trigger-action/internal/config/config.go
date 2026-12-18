@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/Anton-beep/my-herdr-plugins/shared/configfile"
@@ -10,10 +11,11 @@ import (
 
 // Config holds the trigger-action settings rendered by Ansible into config.json.
 type Config struct {
-	ListenAddr  string  `json:"listen_addr"`
-	WebhookPath string  `json:"webhook_path"`
-	Grafana     Grafana `json:"grafana"`
-	Routes      []Route `json:"routes"`
+	ListenAddr     string  `json:"listen_addr"`
+	WebhookPath    string  `json:"webhook_path"`
+	Grafana        Grafana `json:"grafana"`
+	AgentOriginDir string  `json:"agent_origin_dir"`
+	Routes         []Route `json:"routes"`
 }
 
 // Grafana holds webhook signature and timestamp verification settings.
@@ -49,6 +51,7 @@ func Load(path string) (Config, error) {
 	cfg.Grafana.HMACSecret = strings.TrimSpace(cfg.Grafana.HMACSecret)
 	cfg.Grafana.SignatureHeader = strings.TrimSpace(cfg.Grafana.SignatureHeader)
 	cfg.Grafana.TimestampHeader = strings.TrimSpace(cfg.Grafana.TimestampHeader)
+	cfg.AgentOriginDir = strings.TrimSpace(cfg.AgentOriginDir)
 	for i := range cfg.Routes {
 		cfg.Routes[i].Action = strings.TrimSpace(cfg.Routes[i].Action)
 	}
@@ -68,6 +71,9 @@ func Load(path string) (Config, error) {
 
 	if cfg.ListenAddr == "" {
 		return Config{}, fmt.Errorf("config %s: missing listen_addr", path)
+	}
+	if cfg.AgentOriginDir != "" && !filepath.IsAbs(cfg.AgentOriginDir) {
+		return Config{}, fmt.Errorf("config %s: agent_origin_dir must be an absolute path", path)
 	}
 	if cfg.Grafana.HMACSecret == "" {
 		return Config{}, fmt.Errorf("config %s: missing grafana.hmac_secret", path)

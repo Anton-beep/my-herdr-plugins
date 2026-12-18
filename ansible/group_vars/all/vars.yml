@@ -1,3 +1,4 @@
 ---
 # Non-secret Ansible variables shared by all hosts.
 herdr_bin: herdr
+herdr_agent_origin_dir: "{{ (lookup('env', 'XDG_STATE_HOME') or (lookup('env', 'HOME') ~ '/.local/state')) }}/my-herdr-plugins/agent-origins"

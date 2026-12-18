@@ -94,6 +94,71 @@ func TestLoadErrorDoesNotContainSecret(t *testing.T) {
 	}
 }
 
+func TestLoadAgentOriginDir(t *testing.T) {
+	t.Run("absolute path trimmed", func(t *testing.T) {
+		path := writeConfigFile(t, `{
+			"telegram_bot_token": "token",
+			"telegram_chat_id": "chat",
+			"agent_origin_dir": "  /var/lib/origins  "
+		}`)
+
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.AgentOriginDir != "/var/lib/origins" {
+			t.Errorf("AgentOriginDir = %q, want %q", cfg.AgentOriginDir, "/var/lib/origins")
+		}
+	})
+
+	t.Run("missing key disables origin lookup", func(t *testing.T) {
+		path := writeConfigFile(t, `{"telegram_bot_token": "token", "telegram_chat_id": "chat"}`)
+
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.AgentOriginDir != "" {
+			t.Errorf("AgentOriginDir = %q, want empty", cfg.AgentOriginDir)
+		}
+	})
+
+	t.Run("whitespace only is empty", func(t *testing.T) {
+		path := writeConfigFile(t, `{
+			"telegram_bot_token": "token",
+			"telegram_chat_id": "chat",
+			"agent_origin_dir": "   "
+		}`)
+
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.AgentOriginDir != "" {
+			t.Errorf("AgentOriginDir = %q, want empty", cfg.AgentOriginDir)
+		}
+	})
+}
+
+func TestLoadRejectsRelativeAgentOriginDir(t *testing.T) {
+	path := writeConfigFile(t, `{
+		"telegram_bot_token": "token",
+		"telegram_chat_id": "chat",
+		"agent_origin_dir": "relative/origins"
+	}`)
+
+	_, err := Load(path)
+	if err == nil {
+		t.Fatal("Load() error = nil, want error")
+	}
+	if !strings.Contains(err.Error(), "agent_origin_dir") {
+		t.Errorf("Load() error = %q, want it to include agent_origin_dir", err)
+	}
+	if !strings.Contains(err.Error(), path) {
+		t.Errorf("Load() error = %q, want it to include config path %q", err, path)
+	}
+}
+
 func TestLoadMissingFileAndMalformedJSON(t *testing.T) {
 	t.Run("missing file", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "missing.json")

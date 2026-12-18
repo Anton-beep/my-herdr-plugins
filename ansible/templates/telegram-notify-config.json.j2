@@ -1,4 +1,5 @@
 {{ {
   "telegram_bot_token": vault_telegram_bot_token | string,
-  "telegram_chat_id": vault_telegram_chat_id | string
+  "telegram_chat_id": vault_telegram_chat_id | string,
+  "agent_origin_dir": herdr_agent_origin_dir
 } | to_nice_json }}

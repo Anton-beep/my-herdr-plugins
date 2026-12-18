@@ -15,6 +15,13 @@
           ansible-vault edit group_vars/all/vault.yml
       tags: [telegram-notify]
 
+    - name: Ensure shared agent origin directory exists
+      ansible.builtin.file:
+        path: "{{ herdr_agent_origin_dir }}"
+        state: directory
+        mode: "0700"
+      tags: [telegram-notify, trigger-action]
+
     - name: Locate telegram-notify plugin config directory
       ansible.builtin.command:
         cmd: "{{ herdr_bin }} plugin config-dir my-herdr-plugins.telegram-notify"

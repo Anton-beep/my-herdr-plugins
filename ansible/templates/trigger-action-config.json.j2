@@ -1,6 +1,7 @@
 {{ {
   "listen_addr": "10.44.0.12:8787",
   "webhook_path": "/webhooks/grafana",
+  "agent_origin_dir": herdr_agent_origin_dir,
   "grafana": {
     "hmac_secret": vault_grafana_webhook_hmac_secret | string,
     "signature_header": "X-Grafana-Alerting-Signature",
