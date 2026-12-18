@@ -41,7 +41,7 @@ func run(args []string, getenv func(string) string) error {
 		getenv = os.Getenv
 	}
 	if len(args) == 0 {
-		return errors.New("usage: trigger-action <serve|ensure-service>")
+		return errors.New("usage: trigger-action <serve|ensure-service|panel>")
 	}
 
 	switch args[0] {
@@ -55,8 +55,13 @@ func run(args []string, getenv func(string) string) error {
 			return fmt.Errorf("ensure-service: unexpected arguments: %q", args[1:])
 		}
 		return runEnsureService(getenv)
+	case "panel":
+		if len(args) > 1 {
+			return fmt.Errorf("panel: unexpected arguments: %q", args[1:])
+		}
+		return runPanel(getenv)
 	default:
-		return fmt.Errorf("unknown subcommand %q (want serve or ensure-service)", args[0])
+		return fmt.Errorf("unknown subcommand %q (want serve, ensure-service, or panel)", args[0])
 	}
 }
 

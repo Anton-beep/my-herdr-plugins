@@ -26,8 +26,14 @@ func TestRunRejectsMissingOrUnknownSubcommand(t *testing.T) {
 			if err == nil {
 				t.Fatalf("run(%q) error = nil, want error", tc.args)
 			}
+			if tc.name == "missing" && !strings.Contains(err.Error(), "panel") {
+				t.Errorf("run(%q) error = %q, want mention of panel in usage", tc.args, err.Error())
+			}
 			if tc.name == "unknown" && !strings.Contains(err.Error(), "bogus") {
 				t.Errorf("run(%q) error = %q, want mention of %q", tc.args, err.Error(), "bogus")
+			}
+			if tc.name == "unknown" && !strings.Contains(err.Error(), "panel") {
+				t.Errorf("run(%q) error = %q, want mention of panel among valid subcommands", tc.args, err.Error())
 			}
 		})
 	}

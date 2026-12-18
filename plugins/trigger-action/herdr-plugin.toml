@@ -10,3 +10,9 @@ command = ["go", "build", "-trimpath", "-o", "bin/trigger-action", "./cmd/trigge
 
 [[startup]]
 command = ["./bin/trigger-action", "ensure-service"]
+
+[[panes]]
+id = "triggers"
+title = "Trigger Action"
+placement = "overlay"
+command = ["./bin/trigger-action", "panel"]
